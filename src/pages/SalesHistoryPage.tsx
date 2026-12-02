@@ -27,11 +27,13 @@ import { PrintPreviewModal } from '../components/pdv/PrintPreviewModal'
 import { NfceWhatsappModal } from '../components/pdv/NfceWhatsappModal'
 import { NfseDanfseModal } from '../components/pdv/NfseDanfseModal'
 import { NfseTomadorModal } from '../components/pdv/NfseTomadorModal'
+import { CancellationsPanel } from '../components/pdv/CancellationsPanel'
 
 interface SalesHistoryPageProps {
   session: AuthSession
   company: AuthCompany
   printers: PdvPrinters
+  defaultView?: 'sales' | 'canceled'
 }
 
 const NFCE_META: Record<number, { label: string; className: string }> = {
@@ -58,7 +60,7 @@ function formatDateTime(iso?: string | null): string {
 // Vendas rápidas recentes, com a reimpressão de tudo que a venda gerou:
 // comprovante (2ª via), NFC-e e fichas. Sai nas impressoras configuradas em
 // Ajustes > Venda Rápida; o resultado aparece em Impressões.
-export function SalesHistoryPage({ session, company, printers }: SalesHistoryPageProps) {
+export function SalesHistoryPage({ session, company, printers, defaultView = 'sales' }: SalesHistoryPageProps) {
   const token = session.token.token
   const { receiptPrinterId, nfcePrinterId } = printers
   const [preview, setPreview] = useState<{
@@ -81,6 +83,8 @@ export function SalesHistoryPage({ session, company, printers }: SalesHistoryPag
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [notices, setNotices] = useState<Record<string, { text: string; error: boolean }>>({})
+  // Vendas ou cancelamentos (itens excluídos das mesas e mesas canceladas).
+  const [view, setView] = useState<'sales' | 'canceled'>(defaultView)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -201,8 +205,40 @@ export function SalesHistoryPage({ session, company, printers }: SalesHistoryPag
     }
   }
 
+  const tabs = (
+    <div className="mb-4 flex gap-1 rounded-xl bg-[var(--page)] p-1 self-start">
+      {([
+        ['sales', 'Vendas'],
+        ['canceled', 'Canceladas'],
+      ] as const).map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          onClick={() => setView(value)}
+          className={`rounded-lg px-4 py-1.5 text-[13px] font-bold ${view === value ? (value === 'canceled' ? 'bg-[var(--red-500)] text-white' : 'bg-[var(--surface)] text-[var(--ink)] shadow-sm') : 'text-[var(--ink-soft)]'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (view === 'canceled') {
+    return (
+      <div className="flex h-full flex-col overflow-y-auto p-4 sm:p-6">
+        {tabs}
+        <div className="mb-3">
+          <h1 className="text-[18px] font-bold text-[var(--ink)]">Cancelamentos</h1>
+          <p className="text-[12.5px] text-[var(--ink-soft)]">Itens excluídos das mesas e mesas canceladas, com o motivo e quem cancelou.</p>
+        </div>
+        <CancellationsPanel token={token} companyId={company.id} />
+      </div>
+    )
+  }
+
   return (
     <div className="flex h-full flex-col overflow-y-auto p-4 sm:p-6">
+      {tabs}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[18px] font-bold text-[var(--ink)]">Vendas</h1>

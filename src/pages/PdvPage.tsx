@@ -504,7 +504,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
     showNfse: nfseEnabled,
     showCashRegister: cashRegisterEnabled,
     showTokens: tokensEnabled,
-    showSalesHistory: quickSaleEnabled,
+    showSalesHistory: true,
   }
 
   return (
@@ -529,7 +529,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
         showNfse={nfseEnabled}
         showCashRegister={cashRegisterEnabled}
         showTokens={tokensEnabled}
-        showSalesHistory={quickSaleEnabled}
+        showSalesHistory
       />
       <div className="min-h-0 min-w-0 flex-1">
         {screen === 'settings' ? (
@@ -604,7 +604,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
             onSaleActiveChange={setSaleActive}
           />
         ) : screen === 'sales' ? (
-          <SalesHistoryPage session={session} company={company} printers={printers} />
+          <SalesHistoryPage session={session} company={company} printers={printers} defaultView={quickSaleEnabled ? 'sales' : 'canceled'} />
         ) : screen === 'tokens' ? (
           <TokenRedeemPage session={session} company={company} />
         ) : screen === 'nfce' ? (

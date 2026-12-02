@@ -660,7 +660,12 @@ export function TableDetail({
   }
 
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0)
-  const sortedItems = [...items].sort((a, b) =>
+  // Itens excluídos continuam no grid (em vermelho), fora do total. Na escolha do pagamento só os ativos.
+  const removedItems = payItems === null ? table.items.filter((item) => item.removed) : []
+  const cancelAudits = table.audit.filter((entry) => /^CANCELOU /.test(entry.description) && entry.description !== 'CANCELOU A MESA')
+  const cancelInfo = (item: (typeof table.items)[number]) =>
+    [...cancelAudits].reverse().find((entry) => entry.description === `CANCELOU ${item.quantity} ${item.name}`)
+  const sortedItems = [...items, ...removedItems].sort((a, b) =>
     newestFirst
       ? (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || b.item - a.item
       : (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.item - b.item
@@ -823,7 +828,7 @@ export function TableDetail({
         </div>
       ) : (
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {items.length === 0 ? (
+        {sortedItems.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 px-6 py-12 text-center">
             <p className="text-[14px] font-bold text-[var(--ink)]">Mesa sem itens</p>
             <p className="text-[12.5px] text-[var(--muted)]">Toque nos produtos para lançar.</p>
@@ -831,15 +836,17 @@ export function TableDetail({
         ) : (
           <ul className="divide-y divide-[var(--border)]">
             {sortedItems.map((item) => {
-              const held = Boolean(item.print_hold)
-              const paid = Boolean(item.is_received)
-              const selectable = payItems !== null && !paid && !held
+              const removed = Boolean(item.removed)
+              const held = !removed && Boolean(item.print_hold)
+              const paid = !removed && Boolean(item.is_received)
+              const selectable = payItems !== null && !paid && !held && !removed
+              const cancel = removed ? cancelInfo(item) : undefined
               const checked = selectable && payItems!.includes(item.id)
               return (
                 <li
                   key={item.id}
                   onClick={() => selectable && setPayItems((current) => (current ? (checked ? current.filter((id) => id !== item.id) : [...current, item.id]) : current))}
-                  className={`flex gap-3 px-4 py-3 ${held ? 'bg-[var(--green-100)]/50' : ''} ${selectable ? 'cursor-pointer hover:bg-[var(--page)]' : ''} ${checked ? '!bg-[var(--blue-100)]' : ''} ${payItems !== null && !selectable ? 'opacity-50' : ''}`}
+                  className={`flex gap-3 border-l-4 px-4 py-3 ${removed ? 'border-l-[var(--red-500)] bg-[var(--red-100)]' : held ? 'border-l-[var(--green-600)] bg-[var(--green-100)]' : 'border-l-transparent'} ${selectable ? 'cursor-pointer hover:bg-[var(--page)]' : ''} ${checked ? '!bg-[var(--blue-100)]' : ''} ${payItems !== null && !selectable ? 'opacity-50' : ''}`}
                 >
                   {payItems !== null && (
                     <span
@@ -850,18 +857,27 @@ export function TableDetail({
                       {checked && <span className="h-2 w-2 rounded-sm bg-white" />}
                     </span>
                   )}
-                  <span className="mt-0.5 flex h-7 min-w-7 flex-none items-center justify-center rounded-lg bg-[var(--page)] px-1.5 text-[12.5px] font-bold text-[var(--ink)]">
+                  <span className={`mt-0.5 flex h-7 min-w-7 flex-none items-center justify-center rounded-lg px-1.5 text-[12.5px] font-bold ${removed ? 'bg-[var(--red-500)] text-white' : held ? 'bg-[var(--green-600)] text-white' : 'bg-[var(--page)] text-[var(--ink)]'}`}>
                     {item.quantity}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-[13.5px] font-semibold leading-snug text-[var(--ink)]">{item.name}</p>
-                      <p className="flex-none text-[13.5px] font-bold text-[var(--ink)]">{formatCurrency(item.sub_total)}</p>
+                      <p className={`text-[13.5px] font-semibold leading-snug ${removed ? 'text-[var(--red-500)] line-through' : 'text-[var(--ink)]'}`}>{item.name}</p>
+                      <p className={`flex-none text-[13.5px] font-bold ${removed ? 'text-[var(--red-500)] line-through' : 'text-[var(--ink)]'}`}>{formatCurrency(item.sub_total)}</p>
                     </div>
+                    {removed && cancel && (
+                      <p className="mt-0.5 text-[12px] leading-snug font-semibold text-[var(--red-500)]">
+                        Motivo: {cancel.reason || '—'}
+                        {cancel.requested_by_client ? ' · a pedido do cliente' : ''}
+                        {cancel.author_name ? ` · excluído por ${firstName(cancel.author_name)} às ${formatHour(cancel.moment)}` : ''}
+                      </p>
+                    )}
                     {item.observation && <p className="mt-0.5 text-[12px] leading-snug text-[var(--ink-soft)]">{item.observation}</p>}
                     <div className="mt-1.5 flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
-                        {held ? (
+                        {removed ? (
+                          <span className="rounded-full bg-[var(--red-500)] px-2 py-0.5 text-[10.5px] font-bold text-white">EXCLUÍDO</span>
+                        ) : held ? (
                           <span className="rounded-full bg-[var(--green-600)] px-2 py-0.5 text-[10.5px] font-bold text-white">NOVO · não enviado</span>
                         ) : paid ? (
                           <span className="rounded-full bg-[var(--green-100)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--green-600)]">PAGO</span>
@@ -874,7 +890,7 @@ export function TableDetail({
                         </span>
                         {item.quantity > 1 && <span>· {formatCurrency(item.unit_price)} cada</span>}
                       </span>
-                      {payItems !== null ? null : held ? (
+                      {payItems !== null || removed ? null : held ? (
                         <Stepper small value={item.quantity} onChange={(value) => changeHeldQuantity(item.id, value)} />
                       ) : paid ? null : (
                         <button
