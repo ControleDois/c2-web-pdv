@@ -89,16 +89,20 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
         customer_phone: table.customer_phone ?? null,
         delivery_address: table.delivery_address ?? null,
         delivery_fee: table.delivery_fee ?? 0,
+        people_id: table.people_id ?? null,
+        people_name: table.people_name ?? null,
+        consumer_document: table.consumer_document ?? null,
         items: table.items.map(({ print_hold: _hold, ...item }) => item),
         orders: table.orders,
         partials: table.partials,
         sales: table.sales,
         audit: table.audit,
       }
-      await syncTable(session.token.token, company.id, payload)
+      const response = await syncTable(session.token.token, company.id, payload)
+      const saleIds = response?.sale_ids ?? []
       if (table.status === 'closed' || table.status === 'canceled') {
         await deleteTable(table.id)
-        return
+        return saleIds
       }
       // Só marca como enviada se ninguém mexeu na mesa enquanto ia para o servidor.
       const latest = (await getAllTables()).find((item) => item.id === table.id)
@@ -110,6 +114,7 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
           items: table.items.map((item) => ({ ...item, print_hold: false, pending_print: false })),
         })
       }
+      return saleIds
     },
     [session.token.token, company.id]
   )
@@ -146,11 +151,21 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
   }, [pushTable, reloadFromDb])
 
   // "Enviar pedido": manda esta mesa agora e devolve o erro do servidor, se houver.
+  // Devolve as vendas geradas no servidor (mesa recebida e fechada: o PDV emite a NFC-e com elas).
+  // Espera o envio automático em andamento e segura o próximo: a mesma mesa não vai duas vezes ao mesmo tempo.
   const sendTableNow = useCallback(
     async (table: FoodTable) => {
       const saved = await saveTableRef.current(table)
-      await pushTable(saved)
-      await reloadFromDb()
+      for (let waited = 0; syncingRef.current && waited < 15000; waited += 100) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      syncingRef.current = true
+      try {
+        return await pushTable(saved)
+      } finally {
+        syncingRef.current = false
+        await reloadFromDb()
+      }
     },
     [pushTable, reloadFromDb]
   )

@@ -33,6 +33,7 @@ import {
   type PdvPrinters,
 } from '../lib/terminal'
 import type { FoodTable, FoodTableItem } from '../lib/foodTypes'
+import { TableNfceFlow } from '../components/pdv/TableNfceFlow'
 import type { AuthCompany, AuthSession } from '../lib/auth'
 
 // Sentinela salvo quando o operador escolhe "continuar sem terminal" - some
@@ -188,6 +189,8 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [newDeliveryOpen, setNewDeliveryOpen] = useState(false)
   const [tablePreview, setTablePreview] = useState<{ title: string; documents: PrintDocument[] } | null>(null)
+  // NFC-e da mesa que acabou de ser recebida (segue o ajuste de NFC-e da venda rápida).
+  const [tableNfce, setTableNfce] = useState<{ saleId: string; label: string; ask: boolean } | null>(null)
   // Cardápio das mesas (com adicionais): abre com a cópia do aparelho e atualiza do servidor.
   const [foodMenu, setFoodMenu] = useState<FoodMenu | null>(() => loadCachedMenu(company.id))
   const idleAlertMinutes = Number(company.config?.food_table_idle_alert_minutes ?? foodMenu?.idle_alert_minutes ?? 30)
@@ -346,6 +349,21 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
     }
   }
 
+  // Mesa recebida e fechada: vai já para o servidor (gera a venda, no nome do cliente escolhido)
+  // e, com NFC-e ligada, emite a nota. Sem internet, fica pendente e o envio automático tenta de novo.
+  function finishTable(next: FoodTable) {
+    const nfceMode = company.config?.quick_sale_nfce_mode ?? 'off'
+    const label = next.kind === 'delivery' ? `Delivery ${next.number > 9000 ? next.number - 9000 : next.number}` : `Mesa ${next.number}`
+    void sendTableNow(next)
+      .then((saleIds) => {
+        const saleId = saleIds?.[0]
+        if (saleId && nfceMode !== 'off') setTableNfce({ saleId, label, ask: nfceMode !== 'always' })
+      })
+      .catch(() => {
+        // fica pendente; o envio automático manda a mesa quando o servidor responder
+      })
+  }
+
   function exitTable() {
     setSelectedId(null)
     setSelectedTableId(null)
@@ -424,6 +442,20 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
     />
   )
 
+  const tableNfceModal = tableNfce ? (
+    <TableNfceFlow
+      key={tableNfce.saleId}
+      token={session.token.token}
+      companyId={company.id}
+      saleId={tableNfce.saleId}
+      label={tableNfce.label}
+      ask={tableNfce.ask}
+      terminalId={activeTerminalId}
+      nfcePrinterId={printers.nfcePrinterId}
+      onClose={() => setTableNfce(null)}
+    />
+  ) : null
+
   const tablePreviewModal = (
     <PrintPreviewModal
       open={tablePreview !== null}
@@ -468,6 +500,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
     return (
       <>
       {tablePreviewModal}
+      {tableNfceModal}
       {orderAlertBanner}
       {cashBlockedModal}
       <TableDetail
@@ -488,6 +521,11 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
         menu={foodMenu}
         idleAlertMinutes={idleAlertMinutes}
         onBeforeReceive={ensureCashRegisterOpen}
+        token={session.token.token}
+        companyId={company.id}
+        creditEnabled={Boolean(company.config?.credit_sale_enabled)}
+        creditPasswordRequired={Boolean(company.config?.credit_sale_password_required)}
+        onFinish={finishTable}
       />
       </>
     )
@@ -510,6 +548,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
   return (
     <div className="flex h-full flex-col md:flex-row">
       {tablePreviewModal}
+      {tableNfceModal}
       {orderAlertBanner}
       {newDeliveryOpen && (
         <TableInfoModal

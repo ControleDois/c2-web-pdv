@@ -16,6 +16,9 @@ export interface FoodSyncPayload {
   customer_phone?: string | null
   delivery_address?: string | null
   delivery_fee?: number
+  people_id?: string | null
+  people_name?: string | null
+  consumer_document?: string | null
   items: unknown[]
   orders: unknown[]
   partials: unknown[]
@@ -24,7 +27,7 @@ export interface FoodSyncPayload {
 }
 
 export function syncTable(token: string, companyId: string, payload: FoodSyncPayload) {
-  return apiPost<{ table?: unknown }>(`/food/sync`, payload, token, { companyId })
+  return apiPost<{ table?: unknown; sale_ids?: string[] }>(`/food/sync`, payload, token, { companyId })
 }
 
 export function pullTables(token: string, companyId: string) {
@@ -105,6 +108,9 @@ export function normalizeRemoteTable(raw: any): FoodTable {
     customer_phone: raw.customer_phone || null,
     delivery_address: raw.delivery_address || null,
     delivery_fee: Number(raw.delivery_fee || 0),
+    people_id: raw.people_id || null,
+    people_name: raw.people_name || null,
+    consumer_document: raw.consumer_document || null,
     items,
     orders: (raw.orders || []).map((order: any) => ({
       id: order.id,

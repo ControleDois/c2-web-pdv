@@ -57,6 +57,8 @@ export interface FoodTableOrder extends FoodBaseLocal {
 export interface FoodTablePayment {
   form_payment: number
   amount: number
+  // Crediário: vira parcelas em aberto do cliente da mesa quando a venda é gerada.
+  credit?: { installments: number; first_due: string }
 }
 
 export interface FoodTablePartial extends FoodBaseLocal {
@@ -140,6 +142,10 @@ export interface FoodTable extends FoodBaseLocal {
   customer_phone?: string | null
   delivery_address?: string | null
   delivery_fee?: number
+  // Cliente escolhido no recebimento (venda, crediário e NFC-e) e o CPF/CNPJ que sai na nota.
+  people_id?: string | null
+  people_name?: string | null
+  consumer_document?: string | null
   // Motivo da última recusa do servidor ao sincronizar (só local; limpa quando passa).
   sync_error?: string | null
 }

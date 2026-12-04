@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { formatCurrency } from '../../lib/format'
-import { CloseIcon, CreditCardIcon, QrCodeIcon, WalletIcon } from '../icons'
+import { CloseIcon, CreditCardIcon, QrCodeIcon, UserIcon, WalletIcon } from '../icons'
+import { CREDIT_FORM_PAYMENT } from '../../lib/credit'
+import { CreditSaleModal, type CreditSaleChoice } from './CreditSaleModal'
+import { SaleCustomerModal, SaleCustomerSummary, type SaleCustomer } from './SaleCustomerPicker'
 import {
   EMPTY_PAYMENT_DETAILS,
   PaymentDetailsFields,
@@ -23,7 +26,12 @@ export interface PaymentModalLine {
   card_brand?: string
   payment_authorization?: string
   card_acquirer_cnpj?: string
+  // Crediário: parcelas e 1º vencimento (viram contas a receber em aberto do cliente).
+  credit?: { installments: number; firstDue: string }
 }
+
+// Crediário: só aparece com o crediário ligado nos Ajustes e com a escolha de cliente na tela.
+const CREDIT_METHOD = { key: 'R', form_payment: CREDIT_FORM_PAYMENT, name: 'Crediário', icon: UserIcon }
 
 export const PDV_PAYMENT_METHODS = [
   { key: 'N', form_payment: 9, name: 'Dinheiro', icon: WalletIcon },
@@ -68,6 +76,13 @@ interface PaymentModalProps {
   error?: string | null
   // Lembra a operadora da maquininha digitada por último (por empresa).
   acquirerStorageKey?: string
+  // Cliente / CPF na nota (e o crediário, que exige cliente). Sem onCustomerChange, a linha não aparece.
+  token?: string
+  companyId?: string
+  customer?: SaleCustomer
+  onCustomerChange?: (value: SaleCustomer) => void
+  creditEnabled?: boolean
+  creditPasswordRequired?: boolean
   onClose: () => void
   onConfirm: (lines: PaymentModalLine[], change: number) => void
 }
@@ -81,9 +96,19 @@ export function PaymentModal({
   submittingLabel = 'Registrando…',
   error,
   acquirerStorageKey,
+  token = '',
+  companyId = '',
+  customer = { client: null, document: '' },
+  onCustomerChange,
+  creditEnabled = false,
+  creditPasswordRequired = false,
   onClose,
   onConfirm,
 }: PaymentModalProps) {
+  const methods = creditEnabled && onCustomerChange ? [...PDV_PAYMENT_METHODS, CREDIT_METHOD] : PDV_PAYMENT_METHODS
+  const [customerOpen, setCustomerOpen] = useState(false)
+  // Crediário pedido: quanto vai no crediário e se fecha a cobrança na hora (toque no celular).
+  const [creditAsk, setCreditAsk] = useState<{ amount: number; full: boolean } | null>(null)
   const isMobile = useIsMobile()
   const [payView, setPayView] = useState<'methods' | 'cash' | 'split'>('methods')
   const [payments, setPayments] = useState<PaymentModalLine[]>([])
@@ -122,7 +147,7 @@ export function PaymentModal({
 
   if (!open) return null
 
-  const method = PDV_PAYMENT_METHODS[methodIndex]
+  const method = methods[methodIndex] ?? methods[0]
 
   function confirm(lines: PaymentModalLine[] = payments) {
     if (submitting || lines.length === 0) return
@@ -132,9 +157,33 @@ export function PaymentModal({
     onConfirm(settled.lines, settled.change)
   }
 
+  function confirmCredit(choice: CreditSaleChoice) {
+    if (!creditAsk) return
+    const line: PaymentModalLine = {
+      form_payment: CREDIT_FORM_PAYMENT,
+      name: `Crediário ${choice.installments}x · 1º venc. ${choice.firstDue.split('-').reverse().join('/')}`,
+      amount: round2(creditAsk.amount),
+      credit: { installments: choice.installments, firstDue: choice.firstDue },
+    }
+    const full = creditAsk.full
+    setCreditAsk(null)
+    if (full) {
+      setPayments([line])
+      confirm([line])
+      return
+    }
+    setPayments((prev) => [...prev, line])
+    setAmountInput(toInput(Math.max(0, round2(remaining - line.amount))))
+    setTimeout(() => amountRef.current?.select(), 0)
+  }
+
   function addLine() {
     const amount = parseAmountInput(amountInput)
     if (!amount || amount <= 0 || remaining <= 0) return
+    if (method.form_payment === CREDIT_FORM_PAYMENT) {
+      setCreditAsk({ amount: Math.min(amount, remaining), full: false })
+      return
+    }
     // Cartão e PIX não dão troco: passa do que falta, fica só o que falta.
     const value = method.form_payment === 9 ? amount : Math.min(amount, remaining)
     setPayments((prev) => [
@@ -154,7 +203,11 @@ export function PaymentModal({
   }
 
   function payFull(index: number, received?: number) {
-    const chosen = PDV_PAYMENT_METHODS[index]
+    const chosen = methods[index]
+    if (chosen.form_payment === CREDIT_FORM_PAYMENT) {
+      setCreditAsk({ amount: round2(total), full: true })
+      return
+    }
     const line: PaymentModalLine = { form_payment: chosen.form_payment, name: chosen.name, amount: round2(total), received }
     setPayments([line])
     confirm([line])
@@ -188,6 +241,12 @@ export function PaymentModal({
             )}
           </div>
 
+          {onCustomerChange && !submitting && (
+            <div className="mt-3">
+              <SaleCustomerSummary value={customer} onEdit={() => setCustomerOpen(true)} />
+            </div>
+          )}
+
           {error && <p className="mt-3 rounded-xl bg-[var(--red-100)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--red-500)]">{error}</p>}
 
           {submitting ? (
@@ -199,7 +258,7 @@ export function PaymentModal({
             <>
               <p className="mt-3 text-center text-[13px] font-semibold text-[var(--ink-soft)]">Toque na forma de pagamento para finalizar</p>
               <div className="mt-3 grid grid-cols-2 gap-3">
-                {PDV_PAYMENT_METHODS.map((item, index) => {
+                {methods.map((item, index) => {
                   const MethodIcon = item.icon
                   return (
                     <button
@@ -287,8 +346,8 @@ export function PaymentModal({
             </>
           ) : (
             <>
-              <div className="mt-3 grid grid-cols-4 gap-2">
-                {PDV_PAYMENT_METHODS.map((item, index) => (
+              <div className={`mt-3 grid gap-2 ${methods.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+                {methods.map((item, index) => (
                   <button
                     key={item.key}
                     type="button"
@@ -351,6 +410,33 @@ export function PaymentModal({
             </>
           )}
         </div>
+      {customerOpen && onCustomerChange && (
+        <SaleCustomerModal
+          token={token}
+          companyId={companyId}
+          value={customer}
+          onChange={onCustomerChange}
+          onClose={() => {
+            setCustomerOpen(false)
+            setTimeout(() => amountRef.current?.focus(), 0)
+          }}
+        />
+      )}
+      {creditAsk && onCustomerChange && (
+        <CreditSaleModal
+          token={token}
+          companyId={companyId}
+          amount={creditAsk.amount}
+          client={customer.client}
+          passwordRequired={creditPasswordRequired}
+          onPickClient={(person) => {
+            const digits = String(person?.document || '').replace(/\D/g, '')
+            onCustomerChange({ client: person, document: person ? (digits.length === 11 || digits.length === 14 ? digits : '') : customer.document })
+          }}
+          onClose={() => setCreditAsk(null)}
+          onConfirm={confirmCredit}
+        />
+      )}
       </div>
     )
   }
@@ -376,8 +462,10 @@ export function PaymentModal({
           </div>
         </div>
 
-        <div className="mb-3 grid grid-cols-4 gap-2">
-          {PDV_PAYMENT_METHODS.map((item, index) => {
+        {onCustomerChange && <SaleCustomerSummary value={customer} onEdit={() => setCustomerOpen(true)} />}
+
+        <div className={`mb-3 grid gap-2 ${methods.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+          {methods.map((item, index) => {
             const MethodIcon = item.icon
             return (
               <button
@@ -410,13 +498,13 @@ export function PaymentModal({
           onChange={(event) => setAmountInput(event.target.value.replace(/[^\d,]/g, ''))}
           onKeyDown={(event) => {
             const key = event.key.toUpperCase()
-            const shortcut = PDV_PAYMENT_METHODS.findIndex((item) => item.key === key)
+            const shortcut = methods.findIndex((item) => item.key === key)
             if (shortcut >= 0) {
               event.preventDefault()
               setMethodIndex(shortcut)
             } else if (event.key === 'ArrowRight') {
               event.preventDefault()
-              setMethodIndex((prev) => Math.min(prev + 1, PDV_PAYMENT_METHODS.length - 1))
+              setMethodIndex((prev) => Math.min(prev + 1, methods.length - 1))
             } else if (event.key === 'ArrowLeft') {
               event.preventDefault()
               setMethodIndex((prev) => Math.max(prev - 1, 0))
@@ -424,6 +512,9 @@ export function PaymentModal({
               event.preventDefault()
               if (remaining <= 0 && payments.length > 0) confirm()
               else addLine()
+            } else if (event.key === 'F2' && onCustomerChange) {
+              event.preventDefault()
+              setCustomerOpen(true)
             } else if (event.key === 'F4') {
               event.preventDefault()
               confirm()
@@ -437,7 +528,7 @@ export function PaymentModal({
           }}
           className="w-full rounded-xl bg-[var(--page)] px-3.5 py-3 text-center text-[20px] font-bold text-[var(--ink)] ring-1 ring-transparent focus:outline-none focus:ring-[var(--blue-300)]"
         />
-        <p className="mt-1.5 text-center text-[11px] text-[var(--muted)]">← → troca a forma · Enter adiciona · Delete remove última · F4 confirma</p>
+        <p className="mt-1.5 text-center text-[11px] text-[var(--muted)]">← → troca a forma · Enter adiciona · Delete remove última{onCustomerChange ? ' · F2 cliente' : ''} · F4 confirma</p>
         <PaymentDetailsFields formPayment={method.form_payment} value={details} onChange={setDetails} onEnter={addLine} />
 
         <PaymentList payments={payments} onRemove={(index) => setPayments((prev) => prev.filter((_, i) => i !== index))} />
@@ -463,6 +554,33 @@ export function PaymentModal({
           </button>
         </div>
       </div>
+      {customerOpen && onCustomerChange && (
+        <SaleCustomerModal
+          token={token}
+          companyId={companyId}
+          value={customer}
+          onChange={onCustomerChange}
+          onClose={() => {
+            setCustomerOpen(false)
+            setTimeout(() => amountRef.current?.focus(), 0)
+          }}
+        />
+      )}
+      {creditAsk && onCustomerChange && (
+        <CreditSaleModal
+          token={token}
+          companyId={companyId}
+          amount={creditAsk.amount}
+          client={customer.client}
+          passwordRequired={creditPasswordRequired}
+          onPickClient={(person) => {
+            const digits = String(person?.document || '').replace(/\D/g, '')
+            onCustomerChange({ client: person, document: person ? (digits.length === 11 || digits.length === 14 ? digits : '') : customer.document })
+          }}
+          onClose={() => setCreditAsk(null)}
+          onConfirm={confirmCredit}
+        />
+      )}
     </div>
   )
 }

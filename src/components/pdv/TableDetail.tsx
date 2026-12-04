@@ -3,6 +3,8 @@ import type { FoodTable, FoodTableItem, FoodTablePayment } from '../../lib/foodT
 import { activeItems, isDeliveryTable, isIfoodOrder, newLocalId } from '../../lib/foodTypes'
 import { buildTableBillDocument, type PrintDocument } from '../../lib/printing'
 import { PaymentModal, type PaymentModalLine } from './PaymentModal'
+import { formatDocument } from '../../lib/formatDocument'
+import type { SaleCustomer } from './SaleCustomerPicker'
 import type { IfoodCancellationReason } from '../../lib/foodApi'
 import { ApiError } from '../../lib/api'
 import { filterProductBy } from '../../lib/db'
@@ -35,6 +37,13 @@ interface TableDetailProps {
   idleAlertMinutes: number
   // Antes de receber ou fechar: false cancela (ex.: controle de caixa ativo e caixa fechado).
   onBeforeReceive?: () => Promise<boolean>
+  // Cliente / CPF na nota e crediário na tela de cobrança.
+  token: string
+  companyId: string
+  creditEnabled?: boolean
+  creditPasswordRequired?: boolean
+  // Mesa recebida e fechada: grava, manda já ao servidor e segue para a NFC-e. Sem isso, só grava.
+  onFinish?: (table: FoodTable) => void
 }
 
 
@@ -108,6 +117,11 @@ export function TableDetail({
   menu,
   idleAlertMinutes,
   onBeforeReceive,
+  token,
+  companyId,
+  creditEnabled = false,
+  creditPasswordRequired = false,
+  onFinish,
 }: TableDetailProps) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<string>('all')
@@ -452,7 +466,8 @@ export function TableDetail({
   const manualDelivery = table.kind === 'delivery' && !table.delivery_order
   // Cliente e entrega no papel da conta/recibo.
   const customerLines = [
-    table.customer_name ? `Cliente: ${table.customer_name}` : '',
+    table.people_name ? `Cliente: ${table.people_name}` : table.customer_name ? `Cliente: ${table.customer_name}` : '',
+    table.consumer_document ? `CPF/CNPJ: ${formatDocument(table.consumer_document)}` : '',
     table.customer_phone ? `Tel: ${table.customer_phone}` : '',
     manualDelivery && table.delivery_address ? `Entrega: ${table.delivery_address}` : '',
   ].filter(Boolean)
@@ -536,6 +551,29 @@ export function TableDetail({
     )
   }
 
+  // Cliente da mesa (fica gravado nela: quem receber depois já encontra escolhido).
+  const saleCustomer: SaleCustomer = {
+    client: table.people_id ? { id: table.people_id, name: table.people_name || 'Cliente' } : null,
+    document: table.consumer_document || '',
+  }
+
+  function changeSaleCustomer(value: SaleCustomer) {
+    onSave({
+      ...table,
+      people_id: value.client?.id ?? null,
+      people_name: value.client?.name ?? null,
+      consumer_document: value.document || null,
+    })
+  }
+
+  function toTablePayments(lines: PaymentModalLine[]): FoodTablePayment[] {
+    return lines.map((line) => ({
+      form_payment: line.form_payment,
+      amount: line.amount,
+      ...(line.credit ? { credit: { installments: line.credit.installments, first_due: line.credit.firstDue } } : {}),
+    }))
+  }
+
   function openReceiveTotal() {
     setReceiveTotalOpen(true)
   }
@@ -548,12 +586,37 @@ export function TableDetail({
     }
     const next: FoodTable = { ...table, items: table.items.map((i) => ({ ...i, selected: false, print_hold: false })), audit: [...table.audit], status: 'closed', closed_at: nowIso() }
     pushAudit(next, 'FECHAMENTO DE MESA', 'success')
-    onSave(next)
+    // Tudo já recebido por itens: a venda sai agora, com os recebimentos parciais.
+    const paidByPartials = items.length > 0 && table.sales.length === 0 && table.partials.length > 0
+    if (paidByPartials) {
+      next.sales = [
+        ...table.sales,
+        {
+          id: newLocalId(),
+          companyId: table.companyId,
+          user_id: authorId,
+          synchronized: 'N',
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+          deletedAt: null,
+          moment: nowIso(),
+          table_number: table.number,
+          subtotal,
+          partial: partialTotal,
+          total: 0,
+          author: authorId,
+          author_name: authorName,
+          payments: [],
+        },
+      ]
+    }
+    if (paidByPartials && onFinish) onFinish(next)
+    else onSave(next)
     onBack()
   }
 
   async function confirmReceiveTotal(lines: PaymentModalLine[], change: number) {
-    const receivePayments: FoodTablePayment[] = lines.map((line) => ({ form_payment: line.form_payment, amount: line.amount }))
+    const receivePayments = toTablePayments(lines)
     setReceiveTotalOpen(false)
     const next: FoodTable = { ...table, sales: [...table.sales], partials: [...table.partials], items: table.items.map((i) => ({ ...i, selected: false, print_hold: false })), audit: [...table.audit] }
     next.sales.push({
@@ -593,7 +656,8 @@ export function TableDetail({
     pushAudit(next, 'RECEBIMENTO TOTAL', 'success')
     next.status = 'closed'
     next.closed_at = nowIso()
-    onSave(next)
+    if (onFinish) onFinish(next)
+    else onSave(next)
     await print(
       `Recebimento ${tableLabel}`,
       buildTableBillDocument({
@@ -615,7 +679,7 @@ export function TableDetail({
 
   async function confirmReceiveItems(lines: PaymentModalLine[], change: number) {
     const paidIds = new Set(chosenToPay.map((item) => item.id))
-    const receivePayments: FoodTablePayment[] = lines.map((line) => ({ form_payment: line.form_payment, amount: line.amount }))
+    const receivePayments = toTablePayments(lines)
     const description = `RECEBEU ${chosenToPay.map((item) => `${item.quantity} ${item.name}`).join(', ')}`.slice(0, 250)
     const next: FoodTable = {
       ...table,
@@ -1213,6 +1277,12 @@ export function TableDetail({
         title={`Receber ${chosenToPay.length} ${chosenToPay.length === 1 ? 'item' : 'itens'} · ${tableLabel}`}
         confirmLabel="Receber itens"
         acquirerStorageKey={acquirerStorageKey}
+        token={token}
+        companyId={companyId}
+        customer={saleCustomer}
+        onCustomerChange={changeSaleCustomer}
+        creditEnabled={creditEnabled}
+        creditPasswordRequired={creditPasswordRequired}
         onClose={() => setReceiveItemsOpen(false)}
         onConfirm={(lines, change) => void confirmReceiveItems(lines, change)}
       />
@@ -1350,6 +1420,12 @@ export function TableDetail({
         title={`Receber ${tableLabel}`}
         confirmLabel="Receber e fechar"
         acquirerStorageKey={acquirerStorageKey}
+        token={token}
+        companyId={companyId}
+        customer={saleCustomer}
+        onCustomerChange={changeSaleCustomer}
+        creditEnabled={creditEnabled}
+        creditPasswordRequired={creditPasswordRequired}
         onClose={() => setReceiveTotalOpen(false)}
         onConfirm={(lines, change) => void confirmReceiveTotal(lines, change)}
       />
