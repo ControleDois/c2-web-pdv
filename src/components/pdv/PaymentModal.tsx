@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { formatCurrency } from '../../lib/format'
 import { CloseIcon, CreditCardIcon, QrCodeIcon, UserIcon, WalletIcon } from '../icons'
-import { CREDIT_FORM_PAYMENT } from '../../lib/credit'
+import { CREDIT_FORM_PAYMENT, fetchCreditUsage, type CreditUsage } from '../../lib/credit'
 import { CreditSaleModal, type CreditSaleChoice } from './CreditSaleModal'
 import { SaleCustomerModal, SaleCustomerSummary, type SaleCustomer } from './SaleCustomerPicker'
 import {
@@ -105,7 +105,26 @@ export function PaymentModal({
   onClose,
   onConfirm,
 }: PaymentModalProps) {
-  const methods = creditEnabled && onCustomerChange ? [...PDV_PAYMENT_METHODS, CREDIT_METHOD] : PDV_PAYMENT_METHODS
+  // Limite do cliente escolhido: mostra o disponível e libera o crediário mesmo que o ajuste
+  // guardado no login deste caixa esteja desatualizado.
+  const [creditUsage, setCreditUsage] = useState<CreditUsage | null>(null)
+  const clientId = customer.client?.id ?? null
+  useEffect(() => {
+    setCreditUsage(null)
+    if (!open || !clientId || !onCustomerChange || !token) return
+    let cancelled = false
+    fetchCreditUsage(token, companyId, clientId)
+      .then((usage) => {
+        if (!cancelled) setCreditUsage(usage)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, clientId, token, companyId])
+  const creditAvailable = Boolean(onCustomerChange) && (creditEnabled || (creditUsage?.limit ?? 0) > 0)
+  const methods = creditAvailable ? [...PDV_PAYMENT_METHODS, CREDIT_METHOD] : PDV_PAYMENT_METHODS
   const [customerOpen, setCustomerOpen] = useState(false)
   // Crediário pedido: quanto vai no crediário e se fecha a cobrança na hora (toque no celular).
   const [creditAsk, setCreditAsk] = useState<{ amount: number; full: boolean } | null>(null)
@@ -244,6 +263,15 @@ export function PaymentModal({
           {onCustomerChange && !submitting && (
             <div className="mt-3">
               <SaleCustomerSummary value={customer} onEdit={() => setCustomerOpen(true)} />
+              {creditUsage && creditUsage.limit > 0 && (
+                <p className="-mt-1.5 mb-3 rounded-lg bg-[var(--page)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--ink-soft)]">
+                  Crediário (R): disponível <span className="text-[var(--green-600)]">{formatCurrency(creditUsage.available)}</span> de{' '}
+                  {formatCurrency(creditUsage.limit)}
+                  {creditUsage.overdue_count > 0 && (
+                    <span className="text-[var(--red-500)]"> · {creditUsage.overdue_count} em atraso ({formatCurrency(creditUsage.overdue)})</span>
+                  )}
+                </p>
+              )}
             </div>
           )}
 
@@ -463,6 +491,15 @@ export function PaymentModal({
         </div>
 
         {onCustomerChange && <SaleCustomerSummary value={customer} onEdit={() => setCustomerOpen(true)} />}
+        {creditUsage && creditUsage.limit > 0 && (
+                <p className="-mt-1.5 mb-3 rounded-lg bg-[var(--page)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--ink-soft)]">
+                  Crediário (R): disponível <span className="text-[var(--green-600)]">{formatCurrency(creditUsage.available)}</span> de{' '}
+                  {formatCurrency(creditUsage.limit)}
+                  {creditUsage.overdue_count > 0 && (
+                    <span className="text-[var(--red-500)]"> · {creditUsage.overdue_count} em atraso ({formatCurrency(creditUsage.overdue)})</span>
+                  )}
+                </p>
+              )}
 
         <div className={`mb-3 grid gap-2 ${methods.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
           {methods.map((item, index) => {
