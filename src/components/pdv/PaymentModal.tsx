@@ -471,7 +471,10 @@ export function PaymentModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !submitting && onClose()}>
-      <div className="w-full max-w-md rounded-2xl bg-[var(--surface)] p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+      <div
+        className={`w-full ${methods.length > 4 ? 'max-w-[560px]' : 'max-w-md'} rounded-2xl bg-[var(--surface)] p-5 shadow-xl`}
+        onClick={(event) => event.stopPropagation()}
+      >
         <p className="mb-3 text-center text-[12.5px] font-semibold text-[var(--muted)]">{title}</p>
         <div className="mb-4 grid grid-cols-3 gap-3 text-center">
           <div>
@@ -492,14 +495,14 @@ export function PaymentModal({
 
         {onCustomerChange && <SaleCustomerSummary value={customer} onEdit={() => setCustomerOpen(true)} />}
         {creditUsage && creditUsage.limit > 0 && (
-                <p className="-mt-1.5 mb-3 rounded-lg bg-[var(--page)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--ink-soft)]">
-                  Crediário (R): disponível <span className="text-[var(--green-600)]">{formatCurrency(creditUsage.available)}</span> de{' '}
-                  {formatCurrency(creditUsage.limit)}
-                  {creditUsage.overdue_count > 0 && (
-                    <span className="text-[var(--red-500)]"> · {creditUsage.overdue_count} em atraso ({formatCurrency(creditUsage.overdue)})</span>
-                  )}
-                </p>
-              )}
+          <p className="-mt-1.5 mb-3 rounded-lg bg-[var(--page)] px-3 py-1.5 text-[11.5px] font-semibold text-[var(--ink-soft)]">
+            Crediário (R): disponível <span className="text-[var(--green-600)]">{formatCurrency(creditUsage.available)}</span> de{' '}
+            {formatCurrency(creditUsage.limit)}
+            {creditUsage.overdue_count > 0 && (
+              <span className="text-[var(--red-500)]"> · {creditUsage.overdue_count} em atraso ({formatCurrency(creditUsage.overdue)})</span>
+            )}
+          </p>
+        )}
 
         <div className={`mb-3 grid gap-2 ${methods.length > 4 ? 'grid-cols-5' : 'grid-cols-4'}`}>
           {methods.map((item, index) => {
@@ -512,14 +515,14 @@ export function PaymentModal({
                   setMethodIndex(index)
                   amountRef.current?.focus()
                 }}
-                className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2.5 text-[11.5px] font-bold transition ${
+                className={`flex min-w-0 flex-col items-center gap-1 rounded-xl border px-1 py-2.5 text-[11.5px] font-bold transition ${
                   index === methodIndex
                     ? 'border-[var(--blue-500)] bg-[var(--blue-100)] text-[var(--blue-700)]'
                     : 'border-[var(--border)] text-[var(--ink-soft)]'
                 }`}
               >
                 <MethodIcon className="h-4 w-4" />
-                <span>
+                <span className="whitespace-nowrap">
                   {item.key} · {item.name}
                 </span>
               </button>
