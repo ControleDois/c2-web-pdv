@@ -43,7 +43,7 @@ import {
   type NfseTomadorPending,
 } from '../lib/nfce'
 import { NfceReceipt, NfcePrintPortal } from '../components/pdv/NfceReceipt'
-import { formatCurrency, formatDateTime, formatQuantity, round2 } from '../lib/format'
+import { formatCurrency, formatDateTime, formatQuantity, localISODate, round2 } from '../lib/format'
 import { parseScaleLabel, resolveScaleLine, scaleConfigFrom, type ScaleLabel } from '../lib/scale'
 import { isValidConsumerDocument } from '../lib/document'
 import { formatDocument } from '../lib/formatDocument'
@@ -1084,7 +1084,7 @@ export function QuickSalePage({
         return [
           {
             form_payment: payment.form_payment,
-            date_due: now.toISOString().slice(0, 10),
+            date_due: localISODate(now),
             amount: payment.amount,
             bill_value: payment.amount,
             change: index === lines.length - 1 ? change : 0,
@@ -1107,7 +1107,7 @@ export function QuickSalePage({
         bankAccountId: config?.sale_bank_account_default_id ?? undefined,
         role: 1,
         status: 3,
-        date_sale: now.toISOString().slice(0, 10),
+        date_sale: localISODate(now),
         amount: total,
         net_total: total,
         note: 'Venda Rápida',

@@ -38,3 +38,10 @@ const quantityFormatter = new Intl.NumberFormat('pt-BR', { minimumFractionDigits
 export function formatQuantity(value: number): string {
   return quantityFormatter.format(value || 0)
 }
+
+// Data do dia no fuso do aparelho (AAAA-MM-DD). toISOString() usa UTC e, em Cuiabá,
+// depois das 20h já dá o dia seguinte.
+export function localISODate(date: Date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}

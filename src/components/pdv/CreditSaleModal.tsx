@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import { checkCreditSale, creditDueDates, fetchCreditUsage, splitInstallments, type CreditUsage } from '../../lib/credit'
-import { formatCurrency } from '../../lib/format'
+import { formatCurrency, localISODate } from '../../lib/format'
 import { searchAnyPeople, type PersonRecord } from '../../lib/people'
 import { CloseIcon, SearchIcon } from '../icons'
 
@@ -25,7 +25,7 @@ interface Props {
 const plusDays = (days: number) => {
   const date = new Date()
   date.setDate(date.getDate() + days)
-  return date.toISOString().slice(0, 10)
+  return localISODate(date)
 }
 
 const formatDay = (iso: string) => iso.split('-').reverse().join('/')
