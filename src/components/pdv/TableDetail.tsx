@@ -3,6 +3,7 @@ import type { FoodTable, FoodTableItem, FoodTablePayment } from '../../lib/foodT
 import { activeItems, isDeliveryTable, isIfoodOrder, newLocalId } from '../../lib/foodTypes'
 import { buildTableBillDocument, type PrintDocument } from '../../lib/printing'
 import { PaymentModal, type PaymentModalLine } from './PaymentModal'
+import { ChangeScreen } from './ChangeScreen'
 import { formatDocument } from '../../lib/formatDocument'
 import type { SaleCustomer } from './SaleCustomerPicker'
 import type { IfoodCancellationReason } from '../../lib/foodApi'
@@ -11,7 +12,7 @@ import { filterProductBy } from '../../lib/db'
 import type { FoodMenu, MenuProduct } from '../../lib/foodMenu'
 import { ItemOptionsModal, Stepper, type ItemChoice } from './ItemOptionsModal'
 import { TableInfoModal, type TableInfo } from './TableInfoModal'
-import { formatCurrency } from '../../lib/format'
+import { formatCurrency, round2 } from '../../lib/format'
 import { ChevronLeftIcon, ClockIcon, CopyIcon, PrinterIcon, SearchIcon, TrashIcon, XCircleIcon } from '../icons'
 
 interface TableDetailProps {
@@ -176,6 +177,17 @@ export function TableDetail({
   const [deliveryError, setDeliveryError] = useState<string | null>(null)
 
   const [receiveTotalOpen, setReceiveTotalOpen] = useState(false)
+  // Troco em tela cheia depois de receber; ao fechar segue o fluxo (sair da mesa no recebimento total).
+  const [changeScreen, setChangeScreen] = useState<{ change: number; received: number; total: number; next: () => void } | null>(null)
+
+  function showChange(lines: PaymentModalLine[], change: number, total: number, next: () => void) {
+    if (change <= 0.004) {
+      next()
+      return
+    }
+    const received = round2(lines.reduce((sum, line) => sum + (line.received ?? line.amount), 0))
+    setChangeScreen({ change: round2(change), received, total, next })
+  }
   const [printNotice, setPrintNotice] = useState<string | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
 
@@ -674,7 +686,7 @@ export function TableDetail({
         change,
       })
     )
-    onBack()
+    showChange(lines, change, receiveTotal, onBack)
   }
 
   async function confirmReceiveItems(lines: PaymentModalLine[], change: number) {
@@ -707,6 +719,7 @@ export function TableDetail({
     setReceiveItemsOpen(false)
     setPayItems(null)
     onSave(next)
+    showChange(lines, change, chosenTotal, () => undefined)
     await print(
       `Recebimento ${tableLabel}`,
       buildTableBillDocument({
@@ -1429,6 +1442,18 @@ export function TableDetail({
         onClose={() => setReceiveTotalOpen(false)}
         onConfirm={(lines, change) => void confirmReceiveTotal(lines, change)}
       />
+      {changeScreen && (
+        <ChangeScreen
+          change={changeScreen.change}
+          received={changeScreen.received}
+          total={changeScreen.total}
+          onClose={() => {
+            const next = changeScreen.next
+            setChangeScreen(null)
+            next()
+          }}
+        />
+      )}
     </div>
   )
 }
