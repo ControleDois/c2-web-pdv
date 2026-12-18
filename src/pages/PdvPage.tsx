@@ -221,6 +221,14 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
     }
   }, [])
 
+  // Antes dos returns abaixo: hook depois de return condicional quebra a tela (ordem dos hooks).
+  useEffect(() => {
+    if (pendingChange && !tableNfceStarting && !tableNfce && tablePreview === null) {
+      setChangeScreen(pendingChange)
+      setPendingChange(null)
+    }
+  }, [pendingChange, tableNfceStarting, tableNfce, tablePreview])
+
   if (syncStatus === 'checking') {
     return (
       <div className="flex h-full items-center justify-center">
@@ -450,13 +458,6 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
       }}
     />
   )
-
-  useEffect(() => {
-    if (pendingChange && !tableNfceStarting && !tableNfce && tablePreview === null) {
-      setChangeScreen(pendingChange)
-      setPendingChange(null)
-    }
-  }, [pendingChange, tableNfceStarting, tableNfce, tablePreview])
 
   const tableNfceModal = tableNfce ? (
     <TableNfceFlow
