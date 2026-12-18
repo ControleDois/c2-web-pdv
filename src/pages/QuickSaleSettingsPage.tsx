@@ -41,7 +41,9 @@ export function QuickSaleSettingsPage({ session, company, onBack, onCompanyUpdat
   const config = company.config
   const [enabled, setEnabled] = useState(Boolean(config?.quick_sale_enabled))
   const [onlyMode, setOnlyMode] = useState(Boolean(config?.quick_sale_only_mode))
-  const [askPreview, setAskPreview] = useState(Boolean(config?.quick_sale_ask_print_preview))
+  const [receiptMode, setReceiptMode] = useState<'always' | 'ask' | 'never'>(
+    config?.quick_sale_receipt_mode ?? (config?.quick_sale_ask_print_preview ? 'ask' : 'always')
+  )
   const [receiptPrinterId, setReceiptPrinterId] = useState(config?.quick_sale_receipt_printer_id ?? '')
   const [nfcePrinterId, setNfcePrinterId] = useState(config?.quick_sale_nfce_printer_id ?? '')
   const [printers, setPrinters] = useState<PrinterOption[]>([])
@@ -116,7 +118,8 @@ export function QuickSaleSettingsPage({ session, company, onBack, onCompanyUpdat
       const updated = await updateConfig(session.token.token, company.id, config.id, {
         quick_sale_enabled: enabled,
         quick_sale_only_mode: enabled ? onlyMode : false,
-        quick_sale_ask_print_preview: askPreview,
+        quick_sale_ask_print_preview: receiptMode === 'ask',
+        quick_sale_receipt_mode: receiptMode,
         quick_sale_receipt_printer_id: receiptPrinterId || null,
         quick_sale_nfce_printer_id: nfcePrinterId || null,
         quick_sale_print_model: printModel,
@@ -219,14 +222,35 @@ export function QuickSaleSettingsPage({ session, company, onBack, onCompanyUpdat
           <Toggle checked={askPrice} onChange={setAskPrice} />
         </div>
 
-        <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div>
-            <p className="text-[13.5px] font-bold text-[var(--ink)]">Perguntar antes de mostrar o preview</p>
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="mb-3">
+            <p className="text-[13.5px] font-bold text-[var(--ink)]">Comprovante da venda</p>
             <p className="text-[11.5px] text-[var(--ink-soft)]">
-              Desligado, o comprovante já aparece pronto pra imprimir ao finalizar
+              O que fazer com o comprovante (não fiscal) ao finalizar. Com impressora, imprime direto; sem, mostra para imprimir.
             </p>
           </div>
-          <Toggle checked={askPreview} onChange={setAskPreview} />
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { value: 'never', label: 'Não emitir' },
+                { value: 'ask', label: 'Perguntar' },
+                { value: 'always', label: 'Sempre emitir' },
+              ] as { value: 'always' | 'ask' | 'never'; label: string }[]
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setReceiptMode(option.value)}
+                className={`rounded-xl border px-3 py-2.5 text-[13px] font-semibold transition ${
+                  receiptMode === option.value
+                    ? 'border-[var(--blue-500)] bg-[var(--blue-100)] text-[var(--blue-700)]'
+                    : 'border-[var(--border)] text-[var(--ink-soft)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">

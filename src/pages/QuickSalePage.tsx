@@ -323,8 +323,10 @@ export function QuickSalePage({
     }
   }, [phase, modal, step, isMobile])
 
-  // Troco em tela cheia logo após registrar a venda; o resto do fluxo (nota, impressão) espera fechar.
-  const [changeScreen, setChangeScreen] = useState<{ change: number; received: number; total: number; next: () => void } | null>(null)
+  // Troco em tela cheia logo após registrar a venda, por cima do resto do fluxo (nota e comprovante
+  // seguem por baixo, então a impressão já sai enquanto o troco está na tela).
+  const [changeScreen, setChangeScreen] = useState<{ change: number; received: number; total: number } | null>(null)
+  const receiptMode = config?.quick_sale_receipt_mode ?? (config?.quick_sale_ask_print_preview ? 'ask' : 'always')
 
   function resetSale() {
     setCart([])
@@ -946,7 +948,20 @@ export function QuickSalePage({
     }
   }
 
-  async function proceedAfterSale() {
+  // Comprovante conforme a configuração: emitir sempre, perguntar ou não emitir.
+  function proceedAfterSale() {
+    if (receiptMode === 'never') {
+      closeReceiptAndReset()
+      return
+    }
+    if (receiptMode === 'ask') {
+      setModal('ask-preview')
+      return
+    }
+    void printReceipt()
+  }
+
+  async function printReceipt() {
     const currentReceipt = receiptRef.current ?? receipt
     if (receiptPrinterId && currentReceipt) {
       setModal(null)
@@ -962,7 +977,7 @@ export function QuickSalePage({
       }
       return
     }
-    setModal(config?.quick_sale_ask_print_preview && !isMobile ? 'ask-preview' : 'receipt')
+    setModal('receipt')
   }
 
   function answerNfce(emit: boolean) {
@@ -1163,10 +1178,9 @@ export function QuickSalePage({
       }
       if (change > 0.004) {
         const received = round2(lines.reduce((sum, line) => sum + (line.received ?? line.amount), 0))
-        setChangeScreen({ change: round2(change), received, total, next })
-      } else {
-        next()
+        setChangeScreen({ change: round2(change), received, total })
       }
+      next()
     } catch (err) {
       setSubmitError(err instanceof ApiError ? err.message : 'Não foi possível registrar a venda. Tente novamente.')
     } finally {
@@ -1363,6 +1377,14 @@ export function QuickSalePage({
   // voltar a ela antes de a resposta chegar.
   const tokenOverlays = (
     <>
+      {changeScreen && (
+        <ChangeScreen
+          change={changeScreen.change}
+          received={changeScreen.received}
+          total={changeScreen.total}
+          onClose={() => setChangeScreen(null)}
+        />
+      )}
       {tokenNotice && (
         <div
           className={`fixed bottom-16 left-1/2 z-[60] max-w-md -translate-x-1/2 cursor-pointer rounded-xl px-4 py-2.5 text-center text-[13px] font-semibold text-white shadow-xl print-hide ${
@@ -3150,11 +3172,11 @@ export function QuickSalePage({
                 closeReceiptAndReset()
               } else if (e.key === 'Enter' || e.key.toUpperCase() === 'S') {
                 e.preventDefault()
-                setModal('receipt')
+                void printReceipt()
               }
             }}
           >
-            <p className="text-[14px] font-semibold text-[var(--ink)]">Venda registrada! Mostrar comprovante?</p>
+            <p className="text-[14px] font-semibold text-[var(--ink)]">Venda registrada! Emitir comprovante?</p>
             {nfceState && <div className="mt-3">{renderNfceNote()}</div>}
             <div className="mt-4 flex justify-center gap-2">
               <button
@@ -3166,7 +3188,7 @@ export function QuickSalePage({
               </button>
               <button
                 type="button"
-                onClick={() => setModal('receipt')}
+                onClick={() => void printReceipt()}
                 className="rounded-xl bg-[var(--blue-500)] px-4 py-2 text-[13px] font-bold text-white"
               >
                 Sim (S)
@@ -3253,18 +3275,6 @@ export function QuickSalePage({
             )}
           </div>
         </div>
-      )}
-      {changeScreen && (
-        <ChangeScreen
-          change={changeScreen.change}
-          received={changeScreen.received}
-          total={changeScreen.total}
-          onClose={() => {
-            const next = changeScreen.next
-            setChangeScreen(null)
-            next()
-          }}
-        />
       )}
     </div>
   )
