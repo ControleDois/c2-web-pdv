@@ -45,6 +45,8 @@ interface TableDetailProps {
   creditPasswordRequired?: boolean
   // Mesa recebida e fechada: grava, manda já ao servidor e segue para a NFC-e. Sem isso, só grava.
   onFinish?: (table: FoodTable) => void
+  // Recebimento total com troco: quem abriu a mesa mostra o troco depois da NFC-e e da impressão.
+  onShowChange?: (info: { change: number; received: number; total: number }) => void
 }
 
 
@@ -123,6 +125,7 @@ export function TableDetail({
   creditEnabled = false,
   creditPasswordRequired = false,
   onFinish,
+  onShowChange,
 }: TableDetailProps) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<string>('all')
@@ -686,7 +689,16 @@ export function TableDetail({
         change,
       })
     )
-    showChange(lines, change, receiveTotal, onBack)
+    if (onShowChange && change > 0.004) {
+      onShowChange({
+        change: round2(change),
+        received: round2(lines.reduce((sum, line) => sum + (line.received ?? line.amount), 0)),
+        total: receiveTotal,
+      })
+      onBack()
+    } else {
+      showChange(lines, change, receiveTotal, onBack)
+    }
   }
 
   async function confirmReceiveItems(lines: PaymentModalLine[], change: number) {
@@ -719,7 +731,6 @@ export function TableDetail({
     setReceiveItemsOpen(false)
     setPayItems(null)
     onSave(next)
-    showChange(lines, change, chosenTotal, () => undefined)
     await print(
       `Recebimento ${tableLabel}`,
       buildTableBillDocument({
@@ -734,6 +745,15 @@ export function TableDetail({
         change,
       })
     )
+    if (onShowChange && change > 0.004) {
+      onShowChange({
+        change: round2(change),
+        received: round2(lines.reduce((sum, line) => sum + (line.received ?? line.amount), 0)),
+        total: chosenTotal,
+      })
+    } else {
+      showChange(lines, change, chosenTotal, () => undefined)
+    }
   }
 
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0)

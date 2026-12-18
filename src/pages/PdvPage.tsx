@@ -34,6 +34,7 @@ import {
 } from '../lib/terminal'
 import type { FoodTable, FoodTableItem } from '../lib/foodTypes'
 import { TableNfceFlow } from '../components/pdv/TableNfceFlow'
+import { ChangeScreen } from '../components/pdv/ChangeScreen'
 import type { AuthCompany, AuthSession } from '../lib/auth'
 
 // Sentinela salvo quando o operador escolhe "continuar sem terminal" - some
@@ -189,6 +190,12 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [newDeliveryOpen, setNewDeliveryOpen] = useState(false)
   const [tablePreview, setTablePreview] = useState<{ title: string; documents: PrintDocument[] } | null>(null)
+  // Troco do recebimento da mesa: espera a NFC-e (envio + pergunta/emissão) e a pré-visualização
+  // da impressão terminarem; o troco é sempre a última tela.
+  type ChangeInfo = { change: number; received: number; total: number }
+  const [pendingChange, setPendingChange] = useState<ChangeInfo | null>(null)
+  const [changeScreen, setChangeScreen] = useState<ChangeInfo | null>(null)
+  const [tableNfceStarting, setTableNfceStarting] = useState(false)
   // NFC-e da mesa que acabou de ser recebida (segue o ajuste de NFC-e da venda rápida).
   const [tableNfce, setTableNfce] = useState<{ saleId: string; label: string; ask: boolean } | null>(null)
   // Cardápio das mesas (com adicionais): abre com a cópia do aparelho e atualiza do servidor.
@@ -354,6 +361,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
   function finishTable(next: FoodTable) {
     const nfceMode = company.config?.quick_sale_nfce_mode ?? 'off'
     const label = next.kind === 'delivery' ? `Delivery ${next.number > 9000 ? next.number - 9000 : next.number}` : `Mesa ${next.number}`
+    setTableNfceStarting(nfceMode !== 'off')
     void sendTableNow(next)
       .then((saleIds) => {
         const saleId = saleIds?.[0]
@@ -362,6 +370,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
       .catch(() => {
         // fica pendente; o envio automático manda a mesa quando o servidor responder
       })
+      .finally(() => setTableNfceStarting(false))
   }
 
   function exitTable() {
@@ -442,6 +451,13 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
     />
   )
 
+  useEffect(() => {
+    if (pendingChange && !tableNfceStarting && !tableNfce && tablePreview === null) {
+      setChangeScreen(pendingChange)
+      setPendingChange(null)
+    }
+  }, [pendingChange, tableNfceStarting, tableNfce, tablePreview])
+
   const tableNfceModal = tableNfce ? (
     <TableNfceFlow
       key={tableNfce.saleId}
@@ -453,6 +469,13 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
       terminalId={activeTerminalId}
       nfcePrinterId={printers.nfcePrinterId}
       onClose={() => setTableNfce(null)}
+    />
+  ) : changeScreen ? (
+    <ChangeScreen
+      change={changeScreen.change}
+      received={changeScreen.received}
+      total={changeScreen.total}
+      onClose={() => setChangeScreen(null)}
     />
   ) : null
 
@@ -526,6 +549,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
         creditEnabled={Boolean(company.config?.credit_sale_enabled)}
         creditPasswordRequired={Boolean(company.config?.credit_sale_password_required)}
         onFinish={finishTable}
+        onShowChange={setPendingChange}
       />
       </>
     )

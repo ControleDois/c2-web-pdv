@@ -323,9 +323,10 @@ export function QuickSalePage({
     }
   }, [phase, modal, step, isMobile])
 
-  // Troco em tela cheia logo após registrar a venda, por cima do resto do fluxo (nota e comprovante
-  // seguem por baixo, então a impressão já sai enquanto o troco está na tela).
+  // Troco em tela cheia é a última coisa da venda: primeiro as perguntas (NFS-e, NFC-e, comprovante) e a
+  // impressão; quando o fluxo termina (closeReceiptAndReset), aí sim aparece o troco.
   const [changeScreen, setChangeScreen] = useState<{ change: number; received: number; total: number } | null>(null)
+  const pendingChangeRef = useRef<{ change: number; received: number; total: number } | null>(null)
   const receiptMode = config?.quick_sale_receipt_mode ?? (config?.quick_sale_ask_print_preview ? 'ask' : 'always')
 
   function resetSale() {
@@ -1178,7 +1179,7 @@ export function QuickSalePage({
       }
       if (change > 0.004) {
         const received = round2(lines.reduce((sum, line) => sum + (line.received ?? line.amount), 0))
-        setChangeScreen({ change: round2(change), received, total })
+        pendingChangeRef.current = { change: round2(change), received, total }
       }
       next()
     } catch (err) {
@@ -1259,6 +1260,9 @@ export function QuickSalePage({
   }
 
   function closeReceiptAndReset() {
+    const pendingChange = pendingChangeRef.current
+    pendingChangeRef.current = null
+    if (pendingChange) setChangeScreen(pendingChange)
     setSavedSale(null)
     setNfceState(null)
     setNfseState(null)
