@@ -17,6 +17,7 @@ import {
   paymentDetailsPayload,
   type PaymentDetails,
 } from '../components/pdv/PaymentDetailsFields'
+import { ChangeScreen } from '../components/pdv/ChangeScreen'
 import { PrintHistoryModal } from '../components/pdv/PrintHistoryModal'
 import { CreditSaleModal, type CreditSaleChoice } from '../components/pdv/CreditSaleModal'
 import { CREDIT_FORM_PAYMENT, creditDueDates, splitInstallments } from '../lib/credit'
@@ -321,6 +322,9 @@ export function QuickSalePage({
       if (step !== 'scan') scanInputRef.current?.select()
     }
   }, [phase, modal, step, isMobile])
+
+  // Troco em tela cheia logo após registrar a venda; o resto do fluxo (nota, impressão) espera fechar.
+  const [changeScreen, setChangeScreen] = useState<{ change: number; received: number; total: number; next: () => void } | null>(null)
 
   function resetSale() {
     setCart([])
@@ -1148,12 +1152,20 @@ export function QuickSalePage({
       setNfseState(null)
 
       const hasService = cart.some((item) => item.isService)
-      if (hasService && nfseMode === 'ask') {
-        setModal('ask-nfse')
-      } else if (hasService && nfseMode === 'always') {
-        void emitNfse(saved)
+      const next = () => {
+        if (hasService && nfseMode === 'ask') {
+          setModal('ask-nfse')
+        } else if (hasService && nfseMode === 'always') {
+          void emitNfse(saved)
+        } else {
+          continueAfterNfse(saved)
+        }
+      }
+      if (change > 0.004) {
+        const received = round2(lines.reduce((sum, line) => sum + (line.received ?? line.amount), 0))
+        setChangeScreen({ change: round2(change), received, total, next })
       } else {
-        continueAfterNfse(saved)
+        next()
       }
     } catch (err) {
       setSubmitError(err instanceof ApiError ? err.message : 'Não foi possível registrar a venda. Tente novamente.')
@@ -2004,7 +2016,8 @@ export function QuickSalePage({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault()
-                    addPaymentLine()
+                    if (remaining <= 0 && payments.length > 0 && !parseAmountInput(paymentAmountInput)) void confirmFinalSale()
+                    else addPaymentLine()
                   }
                 }}
                 className="min-w-0 flex-1 rounded-2xl bg-[var(--page)] px-4 py-3.5 text-center text-[20px] font-bold text-[var(--ink)] focus:outline-none"
@@ -2681,7 +2694,9 @@ export function QuickSalePage({
                   setPaymentMethodIndex((prev) => Math.max(prev - 1, 0))
                 } else if (e.key === 'Enter') {
                   e.preventDefault()
-                  addPaymentLine()
+                  // Tudo pago e campo vazio: Enter já finaliza, sem precisar do F4.
+                  if (remaining <= 0 && payments.length > 0 && !parseAmountInput(paymentAmountInput)) void confirmFinalSale()
+                  else addPaymentLine()
                 } else if (e.key === 'F4') {
                   e.preventDefault()
                   confirmFinalSale()
@@ -3238,6 +3253,18 @@ export function QuickSalePage({
             )}
           </div>
         </div>
+      )}
+      {changeScreen && (
+        <ChangeScreen
+          change={changeScreen.change}
+          received={changeScreen.received}
+          total={changeScreen.total}
+          onClose={() => {
+            const next = changeScreen.next
+            setChangeScreen(null)
+            next()
+          }}
+        />
       )}
     </div>
   )

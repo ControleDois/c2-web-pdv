@@ -1,4 +1,16 @@
+import { useState } from 'react'
 import { Select } from '../form/Select'
+
+// O operador escolhe se quer preencher os dados do comprovante; a escolha fica guardada no computador.
+const DETAILS_OPEN_KEY = 'pdv_payment_details_open'
+
+function readDetailsOpen() {
+  try {
+    return localStorage.getItem(DETAILS_OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 export interface PaymentDetails {
   acquirer: string
@@ -55,7 +67,34 @@ interface PaymentDetailsFieldsProps {
 
 // Maquininha sem TEF: o operador digita os dados do comprovante e eles seguem na NFC-e.
 export function PaymentDetailsFields({ formPayment, value, onChange, onEnter }: PaymentDetailsFieldsProps) {
+  const [open, setOpen] = useState(readDetailsOpen)
   if (!isElectronicPayment(formPayment)) return null
+  const toggle = (next: boolean) => {
+    setOpen(next)
+    try {
+      localStorage.setItem(DETAILS_OPEN_KEY, next ? '1' : '0')
+    } catch {
+      // sem armazenamento: vale só nesta tela
+    }
+  }
+  const isPix = formPayment === 10
+  if (!open) {
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={() => toggle(true)}
+        className="mt-2.5 w-full rounded-xl border border-dashed border-[var(--border)] px-3 py-2 text-[12px] font-semibold text-[var(--ink-soft)] hover:border-[var(--blue-300)] hover:text-[var(--blue-700)]"
+      >
+        {isPix ? '+ Informar ID do Pix (opcional)' : '+ Informar bandeira e autorização do cartão (opcional)'}
+      </button>
+    )
+  }
+  const hideButton = (
+    <button type="button" tabIndex={-1} onClick={() => toggle(false)} className="text-[11.5px] font-semibold text-[var(--blue-700)] hover:underline">
+      Não informar
+    </button>
+  )
   const set = (patch: Partial<PaymentDetails>) => onChange({ ...value, ...patch })
   const onKeyDown = (event: React.KeyboardEvent) => {
     // Esc e as teclas F (F4 confirma a venda) continuam valendo; o resto fica só no campo.
@@ -68,10 +107,13 @@ export function PaymentDetailsFields({ formPayment, value, onChange, onEnter }: 
   const inputClass =
     'w-full rounded-xl bg-[var(--page)] px-3.5 py-2.5 text-[14px] text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:ring-1 focus:ring-[var(--blue-300)]'
 
-  if (formPayment === 10) {
+  if (isPix) {
     return (
       <div className="mt-3 rounded-xl border border-[var(--border)] p-3">
-        <p className="text-[12px] font-bold text-[var(--ink)]">Dados do PIX (opcional)</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[12px] font-bold text-[var(--ink)]">Dados do PIX (opcional)</p>
+          {hideButton}
+        </div>
         <label className="mt-2 flex flex-col gap-1">
           <span className="text-[11.5px] font-semibold text-[var(--ink-soft)]">ID da transação (E2E) do comprovante</span>
           <input
@@ -88,7 +130,10 @@ export function PaymentDetailsFields({ formPayment, value, onChange, onEnter }: 
 
   return (
     <div className="mt-3 rounded-xl border border-[var(--border)] p-3">
-      <p className="text-[12px] font-bold text-[var(--ink)]">Dados do cartão (opcional, da maquininha)</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[12px] font-bold text-[var(--ink)]">Dados do cartão (opcional, da maquininha)</p>
+        {hideButton}
+      </div>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1">
           <span className="text-[11.5px] font-semibold text-[var(--ink-soft)]">Operadora</span>
