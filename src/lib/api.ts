@@ -1,4 +1,6 @@
-export const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3333'
+// A API mudou para api.controledois.com.br; se o build ainda vier com o endereço antigo
+// (variável do painel do Cloudflare), usa o novo mesmo assim.
+export const API_BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:3333').replace('api.grupoamsfacilita.com.br', 'api.controledois.com.br')
 
 export class ApiError extends Error {
   status: number
