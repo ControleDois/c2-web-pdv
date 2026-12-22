@@ -49,8 +49,12 @@ function parseAmountInput(value: string): number {
 
 const toInput = (value: number) => (value > 0 ? value.toFixed(2).replace('.', ',') : '')
 
-// O que passou do total vira troco (só dinheiro dá troco): as linhas somam exatamente o total.
-export function settlePayments(lines: PaymentModalLine[], total: number) {
+// O que passou do total vira troco só no dinheiro: as linhas somam exatamente o total.
+// Cartão, PIX e crediário nunca dão troco: o que passar neles é cortado (cobra só o que falta).
+export function settlePayments<T extends { form_payment: number; amount: number; received?: number }>(
+  lines: T[],
+  total: number
+) {
   let excess = round2(lines.reduce((sum, line) => sum + line.amount, 0) - total)
   const settled = lines.map((line) => ({ ...line }))
   for (let index = settled.length - 1; index >= 0 && excess > 0; index--) {
@@ -61,8 +65,21 @@ export function settlePayments(lines: PaymentModalLine[], total: number) {
     line.amount = round2(line.amount - cut)
     excess = round2(excess - cut)
   }
+  for (let index = settled.length - 1; index >= 0 && excess > 0; index--) {
+    const line = settled[index]
+    if (line.form_payment === 9) continue
+    const cut = Math.min(excess, line.amount)
+    line.amount = round2(line.amount - cut)
+    line.received = undefined
+    excess = round2(excess - cut)
+  }
   const kept = settled.filter((line) => line.amount > 0)
-  const change = round2(settled.reduce((sum, line) => sum + Math.max(0, (line.received ?? line.amount) - line.amount), 0))
+  const change = round2(
+    settled.reduce(
+      (sum, line) => sum + (line.form_payment === 9 ? Math.max(0, (line.received ?? line.amount) - line.amount) : 0),
+      0
+    )
+  )
   return { lines: kept, change }
 }
 

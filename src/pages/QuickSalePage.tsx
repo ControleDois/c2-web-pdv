@@ -18,6 +18,7 @@ import {
   type PaymentDetails,
 } from '../components/pdv/PaymentDetailsFields'
 import { ChangeScreen } from '../components/pdv/ChangeScreen'
+import { settlePayments } from '../components/pdv/PaymentModal'
 import { PrintHistoryModal } from '../components/pdv/PrintHistoryModal'
 import { CreditSaleModal, type CreditSaleChoice } from '../components/pdv/CreditSaleModal'
 import { CREDIT_FORM_PAYMENT, creditDueDates, splitInstallments } from '../lib/credit'
@@ -780,9 +781,12 @@ export function QuickSalePage({
   }
 
   function addPaymentLine() {
-    const amount = parseAmountInput(paymentAmountInput)
-    if (!amount || amount <= 0) return
+    const typed = parseAmountInput(paymentAmountInput)
+    if (!typed || typed <= 0) return
     const method = paymentMethods[paymentMethodIndex]
+    // Cartão/PIX não dá troco: cobra no máximo o que falta.
+    const amount = method.form_payment === 9 ? typed : Math.min(typed, round2(remaining))
+    if (amount <= 0) return
     if (method.form_payment === CREDIT_FORM_PAYMENT) {
       setCreditFor({ amount: Math.min(amount, remaining), finish: false })
       return
@@ -1072,9 +1076,12 @@ export function QuickSalePage({
     setSubmitting(true)
     setSubmitError(null)
 
-    const change =
-      lines.reduce((sum, line) => sum + Math.max(0, (line.received ?? line.amount) - line.amount), 0) +
-      (linesPaid > total ? linesPaid - total : 0)
+    // Só dinheiro dá troco: o que passar do total no cartão/PIX é cortado. E o troco de uma venda
+    // anterior nunca fica guardado para esta.
+    pendingChangeRef.current = null
+    const settledPayments = settlePayments(lines, total)
+    lines = settledPayments.lines
+    const change = settledPayments.change
     const now = new Date()
 
     const products: SaleProductPayload[] = cart.map((item) => ({
