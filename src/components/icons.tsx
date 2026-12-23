@@ -547,3 +547,13 @@ export function BagIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   )
 }
+
+export function HelpCircleIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M9.4 9.2a2.7 2.7 0 0 1 5.2 1c0 1.8-2.6 2.5-2.6 4" />
+      <circle cx="12" cy="17.4" r="0.6" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}

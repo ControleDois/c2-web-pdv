@@ -9,6 +9,7 @@ import {
 } from '../../lib/nfce'
 import { buildNfceDocument, createPrintJob, type PrintDocument } from '../../lib/printing'
 import { PrintPreviewModal } from './PrintPreviewModal'
+import { AskDialog } from './AskDialog'
 
 // NFC-e da mesa recebida: pergunta (ajuste "perguntar") ou emite direto ("sempre"), espera a SEFAZ e
 // imprime o cupom na impressora de NFC-e (sem impressora, abre a prévia para imprimir pelo navegador).
@@ -75,6 +76,10 @@ export function TableNfceFlow({ token, companyId, saleId, label, ask, terminalId
     return <PrintPreviewModal open title={preview.title} documents={preview.documents} onClose={onClose} />
   }
 
+  if (state.step === 'ask') {
+    return <AskDialog title={`${label} recebida! Emitir NFC-e?`} onYes={() => void emit()} onNo={onClose} />
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div
@@ -82,37 +87,12 @@ export function TableNfceFlow({ token, companyId, saleId, label, ask, terminalId
         tabIndex={-1}
         ref={(el) => el?.focus()}
         onKeyDown={(event) => {
-          if (state.step === 'ask') {
-            if (event.key === 'Enter' || event.key.toUpperCase() === 'S') {
-              event.preventDefault()
-              void emit()
-            } else if (event.key === 'Escape' || event.key.toUpperCase() === 'N') {
-              event.preventDefault()
-              onClose()
-            }
-          } else if (state.step !== 'sending' && (event.key === 'Escape' || event.key === 'Enter')) {
+          if (state.step !== 'sending' && (event.key === 'Escape' || event.key === 'Enter')) {
             event.preventDefault()
             onClose()
           }
         }}
       >
-        {state.step === 'ask' && (
-          <>
-            <p className="text-[14px] font-semibold text-[var(--ink)]">{label} recebida! Emitir NFC-e?</p>
-            <div className="mt-4 flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-[var(--border)] px-4 py-2 text-[13px] font-semibold text-[var(--ink-soft)]"
-              >
-                Não (N)
-              </button>
-              <button type="button" onClick={() => void emit()} className="rounded-xl bg-[var(--blue-500)] px-4 py-2 text-[13px] font-bold text-white">
-                Sim (S)
-              </button>
-            </div>
-          </>
-        )}
         {state.step === 'sending' && (
           <div className="py-4">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-[3px] border-[var(--border)] border-t-[var(--blue-500)]" />

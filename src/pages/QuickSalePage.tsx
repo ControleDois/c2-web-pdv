@@ -18,6 +18,7 @@ import {
   type PaymentDetails,
 } from '../components/pdv/PaymentDetailsFields'
 import { ChangeScreen } from '../components/pdv/ChangeScreen'
+import { AskDialog } from '../components/pdv/AskDialog'
 import { settlePayments } from '../components/pdv/PaymentModal'
 import { PrintHistoryModal } from '../components/pdv/PrintHistoryModal'
 import { CreditSaleModal, type CreditSaleChoice } from '../components/pdv/CreditSaleModal'
@@ -259,6 +260,11 @@ export function QuickSalePage({
 
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  // Trava da finalização: Enter repetido (ou dois cliques) enquanto grava não pode criar outra venda igual.
+  // Só libera quando a venda termina (carrinho novo) ou dá erro.
+  const finishingRef = useRef(false)
+  // Perguntas de descarte (no padrão AskDialog, no lugar do confirm do navegador)
+  const [confirmAsk, setConfirmAsk] = useState<{ title: string; onYes: () => void } | null>(null)
   const [receipt, setReceipt] = useState<ReceiptData | null>(null)
   const [savedSale, setSavedSale] = useState<{ id: string; code?: number } | null>(null)
   const [nfceState, setNfceState] = useState<NfceState | null>(null)
@@ -331,6 +337,7 @@ export function QuickSalePage({
   const receiptMode = config?.quick_sale_receipt_mode ?? (config?.quick_sale_ask_print_preview ? 'ask' : 'always')
 
   function resetSale() {
+    finishingRef.current = false
     setCart([])
     setSelectedIndex(0)
     setClient(null)
@@ -783,6 +790,14 @@ export function QuickSalePage({
   function addPaymentLine() {
     const typed = parseAmountInput(paymentAmountInput)
     if (!typed || typed <= 0) return
+    // Já quitado: um valor a mais viraria troco falso (pagou 12, digitou 20 = "troco" de 20).
+    if (payments.length > 0 && remaining <= 0.004) {
+      setPaymentAmountInput('')
+      setSubmitError(
+        'A venda já está paga. Se o cliente entregou mais dinheiro, remova o pagamento e lance o valor entregue (ex.: 20,00). Enter finaliza.'
+      )
+      return
+    }
     const method = paymentMethods[paymentMethodIndex]
     // Cartão/PIX não dá troco: cobra no máximo o que falta.
     const amount = method.form_payment === 9 ? typed : Math.min(typed, round2(remaining))
@@ -1069,10 +1084,12 @@ export function QuickSalePage({
   async function confirmFinalSale(lines: PaymentLine[] = payments, creditPasswordOverride?: string) {
     const linesPaid = round2(lines.reduce((sum, line) => sum + line.amount, 0))
     if (lines.length === 0 || linesPaid < total) return
+    if (finishingRef.current) return
     if (!myPerson) {
       setSubmitError('Ainda carregando o seu usuário. Aguarde um instante e tente de novo.')
       return
     }
+    finishingRef.current = true
     setSubmitting(true)
     setSubmitError(null)
 
@@ -1187,11 +1204,12 @@ export function QuickSalePage({
         }
       }
       if (change > 0.004) {
-        const received = round2(lines.reduce((sum, line) => sum + (line.received ?? line.amount), 0))
-        pendingChangeRef.current = { change: round2(change), received, total }
+        // Recebido = total + troco (conta também o dinheiro que virou só troco)
+        pendingChangeRef.current = { change: round2(change), received: round2(total + change), total }
       }
       next()
     } catch (err) {
+      finishingRef.current = false
       setSubmitError(err instanceof ApiError ? err.message : 'Não foi possível registrar a venda. Tente novamente.')
     } finally {
       setSubmitting(false)
@@ -1390,6 +1408,22 @@ export function QuickSalePage({
   // voltar a ela antes de a resposta chegar.
   const tokenOverlays = (
     <>
+      {confirmAsk && (
+        <AskDialog
+          zIndex={80}
+          danger
+          defaultChoice="no"
+          title={confirmAsk.title}
+          message="Os itens lançados serão apagados."
+          yesLabel="Descartar"
+          onYes={() => {
+            const run = confirmAsk.onYes
+            setConfirmAsk(null)
+            run()
+          }}
+          onNo={() => setConfirmAsk(null)}
+        />
+      )}
       {changeScreen && (
         <ChangeScreen
           change={changeScreen.change}
@@ -1410,45 +1444,13 @@ export function QuickSalePage({
       )}
 
       {tokenAsk && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-xs rounded-2xl bg-[var(--surface)] p-5 text-center shadow-xl"
-            tabIndex={-1}
-            ref={(el) => el?.focus()}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' || e.key.toUpperCase() === 'N') {
-                e.preventDefault()
-                e.stopPropagation()
-                answerTokens(false)
-              } else if (e.key === 'Enter' || e.key.toUpperCase() === 'S') {
-                e.preventDefault()
-                e.stopPropagation()
-                answerTokens(true)
-              }
-            }}
-          >
-            <p className="text-[14px] font-semibold text-[var(--ink)]">
-              Imprimir {tokenAsk.count} ficha{tokenAsk.count === 1 ? '' : 's'}?
-            </p>
-            <p className="mt-1 text-[12px] text-[var(--ink-soft)]">Uma ficha por unidade dos produtos que usam ficha.</p>
-            <div className="mt-4 flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => answerTokens(false)}
-                className="rounded-xl border border-[var(--border)] px-4 py-2 text-[13px] font-semibold text-[var(--ink-soft)]"
-              >
-                Não (N)
-              </button>
-              <button
-                type="button"
-                onClick={() => answerTokens(true)}
-                className="rounded-xl bg-[var(--blue-500)] px-4 py-2 text-[13px] font-bold text-white"
-              >
-                Sim (S)
-              </button>
-            </div>
-          </div>
-        </div>
+        <AskDialog
+          zIndex={70}
+          title={`Imprimir ${tokenAsk.count} ficha${tokenAsk.count === 1 ? '' : 's'}?`}
+          message="Uma ficha por unidade dos produtos que usam ficha."
+          onYes={() => answerTokens(true)}
+          onNo={() => answerTokens(false)}
+        />
       )}
 
       <PrintPreviewModal
@@ -1592,7 +1594,8 @@ export function QuickSalePage({
           type="button"
           aria-label="Sair da venda"
           onClick={() => {
-            if (cart.length === 0 || window.confirm('Descartar esta venda?')) exitSale()
+            if (cart.length === 0) exitSale()
+            else setConfirmAsk({ title: 'Descartar esta venda?', onYes: exitSale })
           }}
           className={roundButton}
         >
@@ -1872,7 +1875,7 @@ export function QuickSalePage({
                   label: 'Limpar a venda',
                   icon: TrashIcon,
                   onClick: () => {
-                    if (window.confirm('Descartar todos os itens desta venda?')) resetSale()
+                    setConfirmAsk({ title: 'Descartar todos os itens desta venda?', onYes: resetSale })
                   },
                   show: cart.length > 0,
                   danger: true,
@@ -2611,46 +2614,17 @@ export function QuickSalePage({
       )}
 
       {modal === 'remove-confirm' && cart[selectedIndex] && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-xs rounded-2xl bg-[var(--surface)] p-5 text-center shadow-xl"
-            tabIndex={-1}
-            ref={(el) => el?.focus()}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault()
-                setModal(null)
-              } else if (e.key === 'Enter') {
-                e.preventDefault()
-                setCart((prev) => prev.filter((_, index) => index !== selectedIndex))
-                setSelectedIndex(0)
-                setModal(null)
-              }
-            }}
-          >
-            <p className="text-[14px] font-semibold text-[var(--ink)]">Remover "{cart[selectedIndex].name}"?</p>
-            <div className="mt-4 flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => setModal(null)}
-                className="rounded-xl border border-[var(--border)] px-4 py-2 text-[13px] font-semibold text-[var(--ink-soft)]"
-              >
-                Não (Esc)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCart((prev) => prev.filter((_, index) => index !== selectedIndex))
-                  setSelectedIndex(0)
-                  setModal(null)
-                }}
-                className="rounded-xl bg-[var(--red-500)] px-4 py-2 text-[13px] font-bold text-white"
-              >
-                Sim (Enter)
-              </button>
-            </div>
-          </div>
-        </div>
+        <AskDialog
+          danger
+          title={`Remover "${cart[selectedIndex].name}"?`}
+          yesLabel="Remover"
+          onYes={() => {
+            setCart((prev) => prev.filter((_, index) => index !== selectedIndex))
+            setSelectedIndex(0)
+            setModal(null)
+          }}
+          onNo={() => setModal(null)}
+        />
       )}
 
       {mobilePaymentSheet}
@@ -2794,77 +2768,16 @@ export function QuickSalePage({
       )}
 
       {modal === 'ask-nfce' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-xs rounded-2xl bg-[var(--surface)] p-5 text-center shadow-xl"
-            tabIndex={-1}
-            ref={(el) => el?.focus()}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' || e.key.toUpperCase() === 'N') {
-                e.preventDefault()
-                answerNfce(false)
-              } else if (e.key === 'Enter' || e.key.toUpperCase() === 'S') {
-                e.preventDefault()
-                answerNfce(true)
-              }
-            }}
-          >
-            <p className="text-[14px] font-semibold text-[var(--ink)]">Venda registrada! Emitir NFC-e?</p>
-            <div className="mt-4 flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => answerNfce(false)}
-                className="rounded-xl border border-[var(--border)] px-4 py-2 text-[13px] font-semibold text-[var(--ink-soft)]"
-              >
-                Não (N)
-              </button>
-              <button
-                type="button"
-                onClick={() => answerNfce(true)}
-                className="rounded-xl bg-[var(--blue-500)] px-4 py-2 text-[13px] font-bold text-white"
-              >
-                Sim (S)
-              </button>
-            </div>
-          </div>
-        </div>
+        <AskDialog title="Venda registrada! Emitir NFC-e?" onYes={() => answerNfce(true)} onNo={() => answerNfce(false)} />
       )}
 
       {modal === 'ask-nfse' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-xs rounded-2xl bg-[var(--surface)] p-5 text-center shadow-xl"
-            tabIndex={-1}
-            ref={(el) => el?.focus()}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' || e.key.toUpperCase() === 'N') {
-                e.preventDefault()
-                answerNfse(false)
-              } else if (e.key === 'Enter' || e.key.toUpperCase() === 'S') {
-                e.preventDefault()
-                answerNfse(true)
-              }
-            }}
-          >
-            <p className="text-[14px] font-semibold text-[var(--ink)]">Venda registrada! Emitir NFS-e (nota de serviço)?</p>
-            <div className="mt-4 flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => answerNfse(false)}
-                className="rounded-xl border border-[var(--border)] px-4 py-2 text-[13px] font-semibold text-[var(--ink-soft)]"
-              >
-                Não (N)
-              </button>
-              <button
-                type="button"
-                onClick={() => answerNfse(true)}
-                className="rounded-xl bg-[var(--blue-500)] px-4 py-2 text-[13px] font-bold text-white"
-              >
-                Sim (S)
-              </button>
-            </div>
-          </div>
-        </div>
+        <AskDialog
+          title="Venda registrada! Emitir NFS-e?"
+          message="Nota fiscal de serviço."
+          onYes={() => answerNfse(true)}
+          onNo={() => answerNfse(false)}
+        />
       )}
 
       {modal === 'nfse-tomador' && nfseTomador && savedSale && (
@@ -3174,41 +3087,9 @@ export function QuickSalePage({
       )}
 
       {modal === 'ask-preview' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            className="w-full max-w-xs rounded-2xl bg-[var(--surface)] p-5 text-center shadow-xl"
-            tabIndex={-1}
-            ref={(el) => el?.focus()}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' || e.key.toUpperCase() === 'N') {
-                e.preventDefault()
-                closeReceiptAndReset()
-              } else if (e.key === 'Enter' || e.key.toUpperCase() === 'S') {
-                e.preventDefault()
-                void printReceipt()
-              }
-            }}
-          >
-            <p className="text-[14px] font-semibold text-[var(--ink)]">Venda registrada! Emitir comprovante?</p>
-            {nfceState && <div className="mt-3">{renderNfceNote()}</div>}
-            <div className="mt-4 flex justify-center gap-2">
-              <button
-                type="button"
-                onClick={closeReceiptAndReset}
-                className="rounded-xl border border-[var(--border)] px-4 py-2 text-[13px] font-semibold text-[var(--ink-soft)]"
-              >
-                Não (N)
-              </button>
-              <button
-                type="button"
-                onClick={() => void printReceipt()}
-                className="rounded-xl bg-[var(--blue-500)] px-4 py-2 text-[13px] font-bold text-white"
-              >
-                Sim (S)
-              </button>
-            </div>
-          </div>
-        </div>
+        <AskDialog title="Venda registrada! Emitir comprovante?" onYes={() => void printReceipt()} onNo={closeReceiptAndReset}>
+          {nfceState ? renderNfceNote() : null}
+        </AskDialog>
       )}
 
       {modal === 'receipt' && receipt && (
