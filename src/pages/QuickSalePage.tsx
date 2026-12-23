@@ -1082,6 +1082,7 @@ export function QuickSalePage({
     const settledPayments = settlePayments(lines, total)
     lines = settledPayments.lines
     const change = settledPayments.change
+    const cashIndex = lines.map((line) => line.form_payment).lastIndexOf(9)
     const now = new Date()
 
     const products: SaleProductPayload[] = cart.map((item) => ({
@@ -1114,7 +1115,8 @@ export function QuickSalePage({
             date_due: localISODate(now),
             amount: payment.amount,
             bill_value: payment.amount,
-            change: index === lines.length - 1 ? change : 0,
+            // O troco fica na linha do dinheiro (é o único que dá troco)
+            change: index === cashIndex ? change : 0,
             note: payment.name,
             status: 1,
             card_brand: payment.card_brand,

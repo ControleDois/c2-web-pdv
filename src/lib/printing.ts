@@ -223,7 +223,7 @@ export interface QuickSaleItem {
   client_name: string | null
   total: number
   items: { name: string; quantity: number; unit_value: number; total: number }[]
-  payments: { name: string; amount: number }[]
+  payments: { name: string; amount: number; change?: number }[]
   // status: 1 processando, 2 autorizada, 3 erro
   nfce: { id: string; status: number; numero: number | null } | null
   has_service?: boolean

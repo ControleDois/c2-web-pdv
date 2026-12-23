@@ -152,8 +152,12 @@ export function SalesHistoryPage({ session, company, printers, defaultView = 'sa
               clientName: sale.client_name,
               items: sale.items.map((item) => ({ name: item.name, quantity: item.quantity, unitValue: item.unit_value, total: item.total })),
               total: sale.total,
-              payments: sale.payments,
-              change: 0,
+              // Dinheiro sai com o valor recebido (pago + troco) e o troco embaixo, igual à 1ª via
+              payments: sale.payments.map((payment) => ({
+                name: payment.name,
+                amount: payment.amount + (payment.change ?? 0),
+              })),
+              change: sale.payments.reduce((sum, payment) => sum + (payment.change ?? 0), 0),
             },
             { secondCopy: true }
           )
