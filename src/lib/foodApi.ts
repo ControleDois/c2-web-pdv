@@ -51,6 +51,14 @@ export function cancelIfoodOrder(token: string, orderId: string, payload: { canc
   return apiPost<unknown>(`/food/delivery-orders/${orderId}/ifood-cancel`, payload, token)
 }
 
+export function fetchNnfoodCancellationReasons(token: string, orderId: string) {
+  return apiGet<IfoodCancellationReason[]>(`/food/delivery-orders/${orderId}/99food-cancellation-reasons`, {}, token)
+}
+
+export function cancelNnfoodOrder(token: string, orderId: string, payload: { cancellation_code: string }) {
+  return apiPost<unknown>(`/food/delivery-orders/${orderId}/99food-cancel`, payload, token)
+}
+
 // Converte o formato cru devolvido pelo servidor (preloads Lucid, snake_case)
 // pro formato local (FoodTable) — mesmo espírito do normalizeRemoteTable do
 // Angular: usa os itens ativos pra decidir open_empty/open_with_items quando

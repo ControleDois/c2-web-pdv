@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FoodTable, FoodTableItem, FoodTablePayment } from '../../lib/foodTypes'
-import { activeItems, isDeliveryTable, isIfoodOrder, newLocalId } from '../../lib/foodTypes'
+import { activeItems, isDeliveryTable, marketplaceName, newLocalId } from '../../lib/foodTypes'
 import { buildTableBillDocument, type PrintDocument } from '../../lib/printing'
 import { PaymentModal, type PaymentModalLine } from './PaymentModal'
 import { ChangeScreen } from './ChangeScreen'
@@ -251,7 +251,10 @@ export function TableDetail({
   const deliveryFee = table.delivery_order?.delivery_fee ?? table.delivery_fee ?? 0
   const receiveTotal = Math.max(0, subtotal + deliveryFee - partialTotal)
   const delivery = isDeliveryTable(table)
-  const ifood = isIfoodOrder(table)
+  // Pedido de aplicativo (iFood ou 99Food): mesmas etapas e mesmo cancelamento com motivo.
+  const marketplace = marketplaceName(table)
+  const ifood = marketplace !== null
+  const nnfoodDetails = marketplace === '99Food' ? table.delivery_order?.external_details : null
   const ifoodFinished = table.delivery_order?.status === 'canceled' || table.delivery_order?.status === 'completed'
 
   function pushAudit(next: FoodTable, description: string, type: 'default' | 'success' | 'danger' | 'warning', reason = '', requestedByClient = false) {
@@ -433,7 +436,7 @@ export function TableDetail({
     try {
       setIfoodReasons(await onLoadIfoodCancellationReasons())
     } catch (err) {
-      setIfoodCancelError(err instanceof ApiError ? err.message : 'Não foi possível carregar os motivos do iFood.')
+      setIfoodCancelError(err instanceof ApiError ? err.message : 'Não foi possível carregar os motivos do cancelamento.')
     }
   }
 
@@ -446,7 +449,7 @@ export function TableDetail({
       await onCancelIfoodOrder(reason.code, reason.description)
       setIfoodCancelOpen(false)
     } catch (err) {
-      setIfoodCancelError(err instanceof ApiError ? err.message : 'O iFood não aceitou o cancelamento.')
+      setIfoodCancelError(err instanceof ApiError ? err.message : `${marketplace} não aceitou o cancelamento.`)
     } finally {
       setIfoodCancelLoading(false)
     }
@@ -1249,20 +1252,38 @@ export function TableDetail({
       )}
 
       {ifood && table.delivery_order && (
-        <div className="flex flex-none items-center justify-between gap-3 bg-red-50 px-4 py-2 text-red-700">
+        <div className={`flex flex-none items-center justify-between gap-3 px-4 py-2 ${marketplace === '99Food' ? 'bg-yellow-50 text-yellow-900' : 'bg-red-50 text-red-700'}`}>
           <div className="min-w-0">
             <p className="text-[12.5px] font-bold">
-              iFood · Pedido nº {table.delivery_order.external_display_id || '—'}
+              {marketplace} · Pedido nº {table.delivery_order.external_display_id || '—'}
             </p>
             {table.delivery_order.external_order_id && (
               <p className="break-all font-mono text-[11px]">ID {table.delivery_order.external_order_id}</p>
             )}
+            {nnfoodDetails && (
+              <p className="text-[12px]">
+                {[
+                  nnfoodDetails.delivered_by === 'platform'
+                    ? 'Entrega da 99Food'
+                    : nnfoodDetails.delivered_by === 'pickup'
+                      ? 'Cliente retira na loja'
+                      : 'Entrega da loja',
+                  nnfoodDetails.paid_online ? 'já pago online' : `cobrar ${formatCurrency(nnfoodDetails.amount_to_collect)}`,
+                  nnfoodDetails.change > 0 ? `troco ${formatCurrency(nnfoodDetails.change)}` : null,
+                  nnfoodDetails.locator ? `localizador ${nnfoodDetails.locator}` : null,
+                  nnfoodDetails.pickup_code ? `código de retirada ${nnfoodDetails.pickup_code}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
+            {nnfoodDetails?.alert && <p className="text-[12px] font-bold">{nnfoodDetails.alert}</p>}
           </div>
           {table.delivery_order.external_order_id && (
             <button
               type="button"
               onClick={copyIfoodId}
-              className="flex flex-none items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-[11.5px] font-semibold"
+              className="flex flex-none items-center gap-1 rounded-lg border border-current/30 px-2.5 py-1 text-[11.5px] font-semibold"
             >
               <CopyIcon className="h-3.5 w-3.5" />
               {copiedIfoodId ? 'Copiado' : 'Copiar ID'}
@@ -1368,9 +1389,9 @@ export function TableDetail({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !ifoodCancelLoading && setIfoodCancelOpen(false)}>
           <div className="w-full max-w-[420px] rounded-2xl bg-[var(--surface)] p-5" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-[14px] font-bold text-[var(--ink)]">
-              Cancelar pedido iFood {table.delivery_order?.external_display_id ? `nº ${table.delivery_order.external_display_id}` : ''}
+              Cancelar pedido {marketplace} {table.delivery_order?.external_display_id ? `nº ${table.delivery_order.external_display_id}` : ''}
             </h2>
-            <p className="mt-1 text-[12px] text-[var(--muted)]">Escolha o motivo — o cancelamento é enviado pro iFood na hora.</p>
+            <p className="mt-1 text-[12px] text-[var(--muted)]">Escolha o motivo — o cancelamento é enviado para o aplicativo na hora.</p>
 
             {ifoodReasons === null && !ifoodCancelError && (
               <p className="mt-4 text-[13px] text-[var(--ink-soft)]">Carregando motivos…</p>

@@ -104,6 +104,29 @@ export type DeliveryOrderStatus =
   | 'completed'
   | 'canceled'
 
+// Dados que só a 99Food manda.
+export interface ExternalOrderDetails {
+  delivered_by: 'store' | 'platform' | 'pickup'
+  paid_online: boolean
+  amount_to_collect: number
+  change_for: number
+  change: number
+  service_fee: number
+  other_fees: number
+  discount_store: number
+  discount_platform: number
+  locator: string | null
+  handover_url: string | null
+  pickup_code: string | null
+  contact_phone: string | null
+  need_cutlery: boolean
+  unlinked_items: string[]
+  courier_name?: string | null
+  courier_phone?: string | null
+  canceled_by?: string | null
+  alert?: string | null
+}
+
 export interface FoodTableDeliveryOrder {
   id: string
   fulfillment_type: string
@@ -111,16 +134,26 @@ export interface FoodTableDeliveryOrder {
   status: DeliveryOrderStatus
   delivery_fee: number
   total: number
-  /** 'own' (delivery da loja) | 'ifood' */
+  /** 'own' (delivery da loja) | 'ifood' | '99food' */
   origin?: string
   /** UUID do pedido no iFood (só pedidos do iFood) */
   external_order_id?: string | null
   /** Número do pedido que aparece pro cliente/lojista no iFood (ex: 1831) */
   external_display_id?: string | null
+  external_details?: ExternalOrderDetails | null
 }
 
 export function isIfoodOrder(table: FoodTable): boolean {
   return table.delivery_order?.origin === 'ifood'
+}
+
+export function isNnfoodOrder(table: FoodTable): boolean {
+  return table.delivery_order?.origin === '99food'
+}
+
+/** Pedido de aplicativo (iFood ou 99Food): status e cancelamento passam pela API deles. */
+export function marketplaceName(table: FoodTable): 'iFood' | '99Food' | null {
+  return isIfoodOrder(table) ? 'iFood' : isNnfoodOrder(table) ? '99Food' : null
 }
 
 export interface FoodTable extends FoodBaseLocal {

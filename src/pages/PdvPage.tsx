@@ -21,8 +21,8 @@ import { Sidebar, MobileNav, type PdvScreen } from '../components/pdv/Sidebar'
 import { useFoodTables } from '../hooks/useFoodTables'
 import { useMyCompanyPerson } from '../hooks/useMyCompanyPerson'
 import { useProductAutoSync } from '../hooks/useProductAutoSync'
-import { updateDeliveryOrderStatus, fetchIfoodCancellationReasons, cancelIfoodOrder } from '../lib/foodApi'
-import { isDeliveryTable, isIfoodOrder, newLocalId } from '../lib/foodTypes'
+import { updateDeliveryOrderStatus, fetchIfoodCancellationReasons, cancelIfoodOrder, fetchNnfoodCancellationReasons, cancelNnfoodOrder } from '../lib/foodApi'
+import { isDeliveryTable, isNnfoodOrder, marketplaceName, newLocalId } from '../lib/foodTypes'
 import { catalogLacksRole, countProducts } from '../lib/db'
 import { saleTokensEnabled } from '../lib/config'
 import {
@@ -150,8 +150,9 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
   // Pedido novo vindo de outro aparelho (garçom, cardápio, iFood): toca até o caixa ver e destaca a mesa.
   const [orderAlerts, setOrderAlerts] = useState<TableOrderAlert[]>([])
   const handleNewItems = (table: FoodTable, items: FoodTableItem[]) => {
-    const label = isIfoodOrder(table)
-      ? `iFood ${table.delivery_order?.external_display_id || table.number}`
+    const marketplace = marketplaceName(table)
+    const label = marketplace
+      ? `${marketplace} ${table.delivery_order?.external_display_id || table.number}`
       : table.delivery_order || table.number >= 9000
         ? `Delivery ${table.number}`
         : `Mesa ${table.number}`
@@ -344,7 +345,7 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
     setSelectedTableId(table.id)
     // Pedido do iFood aberto sem número/ID (cópia local antiga): busca do
     // servidor na hora pra mostrar e permitir despachar.
-    if (isIfoodOrder(table) && !table.delivery_order?.external_display_id) {
+    if (marketplaceName(table) && !table.delivery_order?.external_display_id) {
       refreshFromServer().catch(() => undefined)
     }
   }
@@ -416,12 +417,14 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
 
   async function handleLoadIfoodCancellationReasons() {
     if (!selectedTable?.delivery_order) return []
-    return fetchIfoodCancellationReasons(session.token.token, selectedTable.delivery_order.id)
+    const load = isNnfoodOrder(selectedTable) ? fetchNnfoodCancellationReasons : fetchIfoodCancellationReasons
+    return load(session.token.token, selectedTable.delivery_order.id)
   }
 
   async function handleCancelIfoodOrder(code: string, reason: string) {
     if (!selectedTable?.delivery_order) return
-    await cancelIfoodOrder(session.token.token, selectedTable.delivery_order.id, {
+    const cancelOrder = isNnfoodOrder(selectedTable) ? cancelNnfoodOrder : cancelIfoodOrder
+    await cancelOrder(session.token.token, selectedTable.delivery_order.id, {
       cancellation_code: code,
       reason,
     })

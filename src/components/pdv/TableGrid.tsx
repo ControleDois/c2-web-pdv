@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FoodTable } from '../../lib/foodTypes'
-import { isDeliveryTable, isIfoodOrder, activeItems } from '../../lib/foodTypes'
+import { isDeliveryTable, isIfoodOrder, isNnfoodOrder, activeItems } from '../../lib/foodTypes'
 import { formatCurrency } from '../../lib/format'
 import { TableIcon, TruckIcon, BagIcon, SettingsIcon, CoinIcon, ClockIcon } from '../icons'
 
@@ -196,6 +196,12 @@ export function TableGrid({ tables, search, onSearchChange, onSubmit, onSelect, 
               badge = 'bg-red-100 text-red-600'
               Icon = BagIcon
               caption = 'iFood'
+              label = table.delivery_order?.external_display_id || String(table.number)
+            } else if (isNnfoodOrder(table)) {
+              accent = 'bg-yellow-500'
+              badge = 'bg-yellow-100 text-yellow-800'
+              Icon = BagIcon
+              caption = '99Food'
               label = table.delivery_order?.external_display_id || String(table.number)
             } else if (delivery) {
               accent = 'bg-violet-500'
