@@ -222,6 +222,8 @@ export function QuickSalePage({
   const [cashInput, setCashInput] = useState('')
   const autoStarted = useRef(false)
   const scanSeq = useRef(0)
+  // Texto que gerou o produto mostrado embaixo do campo: só vale para o Enter dado com esse mesmo texto.
+  const [scanPreviewQuery, setScanPreviewQuery] = useState('')
   const [scanError, setScanError] = useState<string | null>(null)
   const scaleConfig = scaleConfigFrom(config)
 
@@ -433,6 +435,7 @@ export function QuickSalePage({
     }
     const results = await filterProductBy(value.trim())
     if (seq !== scanSeq.current) return
+    setScanPreviewQuery(value.trim())
     setScanPreview(results[0] ?? null)
     setScanResults(results.slice(0, 12))
     setScanHighlight(0)
@@ -510,12 +513,16 @@ export function QuickSalePage({
       void addScaleLabel(scaleLabel)
       return
     }
-    void openFoundOrRegister(scanPreview, scanQuery.trim())
+    // O leitor digita mais rápido que a busca: o produto mostrado pode ser o dos primeiros dígitos do código.
+    const query = scanQuery.trim()
+    void openFoundOrRegister(scanPreviewQuery === query ? scanPreview : null, query)
   }
 
   // O leitor manda o Enter logo após o último dígito, antes da busca ao vivo terminar:
   // confere de novo antes de oferecer o cadastro, para não cadastrar produto que já existe.
   async function openFoundOrRegister(preview: LocalProduct | null, query: string) {
+    // Busca ainda em andamento não pode voltar a preencher a lista depois do Enter.
+    scanSeq.current++
     const product = preview ?? (await filterProductBy(query))[0] ?? null
     if (!product) {
       openQuickProduct(query)
