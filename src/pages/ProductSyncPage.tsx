@@ -31,8 +31,8 @@ export function ProductSyncPage({ session, company, onReady, embedded, onBack }:
   const [cachedCount, setCachedCount] = useState<number | null>(null)
 
   useEffect(() => {
-    countProducts().then(setCachedCount)
-  }, [])
+    countProducts(company.id).then(setCachedCount)
+  }, [company.id])
 
   // Fora dos Ajustes (primeira abertura) não espera clique: começa a baixar assim que a tela abre.
   const autoStarted = useRef(false)

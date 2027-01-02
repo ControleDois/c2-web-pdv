@@ -3,11 +3,13 @@ import { replaceProducts, type LocalProduct } from './db'
 
 const PAGE_SIZE = 100
 
-// Uma atualização por vez: a automática não começa enquanto outra (manual ou automática) roda.
-let syncing = false
+// Uma atualização por vez: a automática não começa enquanto outra (manual ou automática) da mesma empresa roda.
+let current: { companyId: string } | null = null
+// Empresa do último download pedido: é a única que pode gravar o catálogo.
+let wantedCompanyId = ''
 
-export function isCatalogSyncing() {
-  return syncing
+export function isCatalogSyncing(companyId: string) {
+  return current?.companyId === companyId
 }
 
 export interface CatalogProgress {
@@ -25,11 +27,16 @@ export async function downloadCatalog(
   companyId: string,
   onProgress?: (progress: CatalogProgress) => void
 ): Promise<number> {
-  syncing = true
+  const run = { companyId }
+  current = run
+  wantedCompanyId = companyId
   try {
-    return await downloadAllPages(token, companyId, onProgress)
+    const products = await downloadAllPages(token, companyId, onProgress)
+    // Trocou de empresa no meio do download: este catálogo é da anterior e não pode cobrir o da atual.
+    if (wantedCompanyId === companyId) await replaceProducts(products, companyId)
+    return products.length
   } finally {
-    syncing = false
+    if (current === run) current = null
   }
 }
 
@@ -37,7 +44,7 @@ async function downloadAllPages(
   token: string,
   companyId: string,
   onProgress?: (progress: CatalogProgress) => void
-): Promise<number> {
+): Promise<LocalProduct[]> {
   const products: LocalProduct[] = []
   let currentPage = 1
   let lastPage = 1
@@ -67,6 +74,5 @@ async function downloadAllPages(
     currentPage += 1
   } while (currentPage <= lastPage)
 
-  await replaceProducts(products)
-  return products.length
+  return products
 }

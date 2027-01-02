@@ -13,7 +13,7 @@ export function useProductAutoSync(token: string, companyId: string, enabled: bo
     if (!enabled) return
 
     function sync() {
-      if (isCatalogSyncing() || !navigator.onLine) return
+      if (isCatalogSyncing(companyId) || !navigator.onLine) return
       downloadCatalog(token, companyId).catch(() => undefined)
     }
 
