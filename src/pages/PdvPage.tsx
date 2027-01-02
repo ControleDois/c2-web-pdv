@@ -213,13 +213,13 @@ export function PdvPage({ session, company, onCompanyUpdate }: PdvPageProps) {
   useEffect(() => {
     let cancelled = false
     // Catálogo baixado por uma versão antiga não guarda se o item é produto ou serviço: baixa de novo.
-    Promise.all([countProducts(), catalogLacksRole()]).then(([count, outdated]) => {
+    Promise.all([countProducts(company.id), catalogLacksRole()]).then(([count, outdated]) => {
       if (!cancelled) setSyncStatus(count > 0 && !outdated ? 'ready' : 'needs-sync')
     })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [company.id])
 
   // Antes dos returns abaixo: hook depois de return condicional quebra a tela (ordem dos hooks).
   useEffect(() => {

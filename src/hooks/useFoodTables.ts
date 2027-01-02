@@ -11,6 +11,11 @@ const SYNC_INTERVAL_MS = 10000
 // Itens novos que chegaram de outro aparelho (garçom, cardápio, iFood) - o PDV toca e destaca a mesa.
 export type NewItemsListener = (table: FoodTable, items: FoodTableItem[]) => void
 
+// O banco do aparelho guarda mesas de todas as empresas já abertas nele: cada uma só enxerga as suas.
+async function getCompanyTables(companyId: string): Promise<FoodTable[]> {
+  return (await getAllTables()).filter((table) => !table.companyId || table.companyId === companyId)
+}
+
 export function useFoodTables(session: AuthSession, company: AuthCompany, onNewItems?: NewItemsListener) {
   const onNewItemsRef = useRef(onNewItems)
   onNewItemsRef.current = onNewItems
@@ -20,9 +25,9 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
   const saveTableRef = useRef<(table: FoodTable) => Promise<FoodTable>>(async (table) => table)
 
   const reloadFromDb = useCallback(async () => {
-    const all = await getAllTables()
+    const all = await getCompanyTables(company.id)
     setTables(all.sort((a, b) => a.number - b.number))
-  }, [])
+  }, [company.id])
 
   // Traz as mesas do servidor pro banco local. Edição local pendente vence
   // sobre o pull, EXCETO os dados do pedido de delivery/iFood (número, ID,
@@ -33,7 +38,7 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
     if (!Array.isArray(raw)) return
     const remoteIds = new Set<string>()
     for (const rawTable of raw) {
-      const remote = normalizeRemoteTable(rawTable)
+      const remote: FoodTable = { ...normalizeRemoteTable(rawTable), companyId: company.id }
       remoteIds.add(remote.id)
       const current = await getAllTables()
       const local = current.find((table) => table.id === remote.id)
@@ -50,7 +55,7 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
     // não veio nessa lista foi fechada/cancelada em outro lugar (ex: pedido
     // do iFood cancelado) - sem apagar, ela ficava aparecendo pra sempre.
     // Mesa com alteração local pendente ('N') nunca é apagada.
-    for (const local of await getAllTables()) {
+    for (const local of await getCompanyTables(company.id)) {
       if (local.synchronized === 'S' && !remoteIds.has(local.id)) {
         await deleteTable(local.id)
       }
@@ -75,11 +80,13 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
   // Manda uma mesa ao servidor; o erro sobe (com a mensagem do servidor) para quem chamou.
   const pushTable = useCallback(
     async (table: FoodTable) => {
+      // Mesa pendente de outra empresa (trocou de empresa antes do envio) vai para a empresa dela.
+      const tableCompanyId = table.companyId || company.id
       const payload: FoodSyncPayload = {
         device_id: getSocketId() || '',
         source: 'pdv',
         id: table.id,
-        companyId: company.id,
+        companyId: tableCompanyId,
         number: table.number,
         status: table.status,
         opened_at: table.opened_at,
@@ -98,7 +105,7 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
         sales: table.sales,
         audit: table.audit,
       }
-      const response = await syncTable(session.token.token, company.id, payload)
+      const response = await syncTable(session.token.token, tableCompanyId, payload)
       const saleIds = response?.sale_ids ?? []
       if (table.status === 'closed' || table.status === 'canceled') {
         await deleteTable(table.id)
@@ -183,7 +190,10 @@ export function useFoodTables(session: AuthSession, company: AuthCompany, onNewI
       if (!payload?.table) return
       if (payload.sourceDeviceId && payload.sourceDeviceId === getSocketId()) return
 
-      const remote = normalizeRemoteTable(payload.table)
+      const received = normalizeRemoteTable(payload.table)
+      // O servidor mantém o aparelho na sala da empresa anterior depois da troca: a mesa dela não é daqui.
+      if (received.companyId && received.companyId !== company.id) return
+      const remote: FoodTable = { ...received, companyId: company.id }
       void getAllTables().then((current) => {
         const local = current.find((table) => table.id === remote.id)
         const known = new Set((local?.items ?? []).map((item) => item.id))

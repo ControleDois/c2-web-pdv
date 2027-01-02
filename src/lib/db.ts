@@ -53,9 +53,18 @@ export async function batchInsertProducts(products: LocalProduct[], batchSize = 
   }
 }
 
+// De qual empresa é o catálogo salvo neste aparelho (a base de produtos é uma só para todas).
+const CATALOG_COMPANY_KEY = 'c2_pdv_catalog_company'
+
+// Aparelho atualizado de uma versão sem essa marca: aceita o catálogo, que é baixado de novo ao abrir.
+function catalogBelongsTo(companyId: string): boolean {
+  const owner = localStorage.getItem(CATALOG_COMPANY_KEY)
+  return !owner || owner === companyId
+}
+
 // Troca o catálogo inteiro numa transação só: a busca do caixa nunca vê a base vazia no meio da
 // atualização, e o que foi excluído no servidor some daqui.
-export async function replaceProducts(products: LocalProduct[]): Promise<void> {
+export async function replaceProducts(products: LocalProduct[], companyId: string): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('products', 'readwrite')
   const store = tx.objectStore('products')
@@ -66,9 +75,12 @@ export async function replaceProducts(products: LocalProduct[]): Promise<void> {
     ...products.map((product) => store.put(product)),
   ])
   await tx.done
+  localStorage.setItem(CATALOG_COMPANY_KEY, companyId)
 }
 
-export async function countProducts(): Promise<number> {
+// Produtos desta empresa no aparelho: catálogo de outra empresa não conta, para não vender item e preço dela.
+export async function countProducts(companyId: string): Promise<number> {
+  if (!catalogBelongsTo(companyId)) return 0
   const db = await getDb()
   return db.transaction('products').objectStore('products').count()
 }
